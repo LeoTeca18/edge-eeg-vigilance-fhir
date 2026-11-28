@@ -32,7 +32,9 @@ decision:
 
   # Binary decision boundary for classification: probability above this value
   # triggers the persistence evaluation counter.
-  probability_threshold: 0.70
+  # Selected from participant-wise COG-BCI validation with a minimum 40%
+  # precision guardrail. The persisted model artifact stores the same value.
+  probability_threshold: 0.537
 
   # Refractory period (lockout): minimum interval (in minutes) after an alert is emitted
   # during which new alerts are suppressed. Mitigates alarm fatigue by allowing
@@ -54,9 +56,9 @@ simulator:
   # Identifier of the sensor device, mapped to FHIR Observation.device.
   device_id: "tgam-headband-01"
 
-  # Optional CSV / EDF file path containing real EEG recording data.
+  # Replay real alpha/theta PSD features exported by train_cog_bci_binary.ipynb.
   # Set to null to use synthetic mathematical waveform generation.
-  input_file: null
+  input_file: "data/cog_bci_pvt_features.csv"
 
 quality:
   # Maximum acceptable electrode impedance / contact index (arbitrary 0-100 scale).
@@ -74,6 +76,13 @@ quality:
   # Maximum acceptable EMG / high-beta proxy power (µV²).
   # High values indicate muscle tension artifacts (jaw clenching, facial contraction).
   emg_power_max_threshold: 30.0
+
+inference:
+  # Binary COG-BCI model trained with real PVT behavioural labels.
+  # This is a research/demo model: its participant-wise metrics must be reviewed
+  # before any clinical or safety-sensitive use.
+  enabled: true
+  model_path: "models/vigilance_model.joblib"
 
 privacy:
   # LGPD Data Governance (Lei Federal nº 13.709/2018)

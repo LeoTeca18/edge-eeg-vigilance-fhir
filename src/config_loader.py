@@ -194,6 +194,19 @@ class QualityConfig(BaseModel):
     )
 
 
+class InferenceConfig(BaseModel):
+    """Configuration for the local trained-model inference stage."""
+
+    enabled: bool = Field(
+        default=True,
+        description="Whether the edge gateway replaces simulated probabilities with model inference.",
+    )
+    model_path: str = Field(
+        default="models/vigilance_model.joblib",
+        description="Path to the joblib artifact trained with raw_alpha and raw_theta.",
+    )
+
+
 class PrivacyConfig(BaseModel):
     """LGPD Privacy & Data Governance configuration (Lei nº 13.709/2018).
 
@@ -225,6 +238,7 @@ class AppConfig(BaseModel):
     decision: DecisionConfig = Field(default_factory=DecisionConfig)
     simulator: SimulatorConfig = Field(default_factory=SimulatorConfig)
     quality: QualityConfig = Field(default_factory=QualityConfig)
+    inference: InferenceConfig = Field(default_factory=InferenceConfig)
     privacy: PrivacyConfig = Field(default_factory=PrivacyConfig)
 
 

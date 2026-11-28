@@ -285,7 +285,39 @@ def build_fhir_observation(
 
     components.append(quality_component)
 
-    # Component 4: Decision Engine Alert Status
+    # Component 4: Qualitative trained-model state, when model inference ran.
+    model_state = window.get("vigilance_state_label")
+    model_states = {
+        "vigilant": ("vigilant", "Vigilant"),
+        "vigilance-drop": ("vigilance-drop", "Vigilance Drop"),
+    }
+    if is_usable and model_state in model_states:
+        state_code, state_display = model_states[model_state]
+        components.append(
+            ObservationComponent(
+                code=CodeableConcept(
+                    coding=[
+                        Coding(
+                            system=LOCAL_CODE_SYSTEM,
+                            code="model-vigilance-state",
+                            display="Model Vigilance State",
+                        )
+                    ]
+                ),
+                valueCodeableConcept=CodeableConcept(
+                    coding=[
+                        Coding(
+                            system=LOCAL_CODE_SYSTEM,
+                            code=state_code,
+                            display=state_display,
+                        )
+                    ],
+                    text=state_display,
+                ),
+            )
+        )
+
+    # Component 5: Decision Engine Alert Status
     trigger_alert = decision_result.trigger_alert if decision_result else False
     components.append(
         ObservationComponent(

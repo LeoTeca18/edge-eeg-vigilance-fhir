@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 import pandas as pd
 import pytest
-from src.simulator import StreamSimulator
+from src.simulator import StreamSimulator, export_synthetic_csv
 
 
 def test_synthetic_window_generation():
@@ -19,6 +19,20 @@ def test_synthetic_window_generation():
     assert "raw_theta" in window
     assert "contact_quality" in window
     assert "imu_motion" in window
+
+
+def test_export_synthetic_csv_writes_full_window_schema():
+    """Verifies that direct synthetic export creates a readable full-feature CSV."""
+    with tempfile.TemporaryDirectory() as tmpdir:
+        csv_path = Path(tmpdir) / "synthetic_eeg.csv"
+
+        created_path = export_synthetic_csv(str(csv_path), num_windows=3, user_id="test-user")
+        exported = pd.read_csv(created_path)
+
+        assert created_path == csv_path
+        assert len(exported) == 3
+        assert set(["raw_alpha", "raw_theta", "p_vigilance_drop"]).issubset(exported.columns)
+        assert exported["user_id"].tolist() == ["test-user", "test-user", "test-user"]
 
 
 def test_adaptive_column_aliasing_csv():

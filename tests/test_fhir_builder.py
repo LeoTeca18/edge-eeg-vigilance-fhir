@@ -35,6 +35,7 @@ def test_build_fhir_observation_usable_window():
         "window_id": 1,
         "p_vigilance_drop": 0.85,
         "alpha_theta_ratio": 0.65,
+        "vigilance_state_label": "vigilant",
     }
     quality_eval = QualityEvaluation(
         status=QualityGateResult.USABLE,
@@ -56,13 +57,19 @@ def test_build_fhir_observation_usable_window():
     assert obs.status == "preliminary"
     assert obs.subject.reference == "Patient/user-42"
     assert obs.device.reference == "Device/tgam-01"
-    assert len(obs.component) == 4
+    assert len(obs.component) == 5
 
     # Verify JSON serialisation produces valid FHIR resource.
     json_str = observation_to_json(obs)
     data = json.loads(json_str)
     assert data["resourceType"] == "Observation"
     assert data["status"] == "preliminary"
+    model_state = next(
+        component
+        for component in data["component"]
+        if component["code"]["coding"][0]["code"] == "model-vigilance-state"
+    )
+    assert model_state["valueCodeableConcept"]["coding"][0]["code"] == "vigilant"
 
 
 def test_build_fhir_observation_indeterminate_window():

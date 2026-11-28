@@ -39,6 +39,7 @@ from src.fhir_builder import build_fhir_device, build_fhir_observation, observat
 from src.local_store import LocalFhirStore
 from src.mqtt_client import MqttPublisher
 from src.privacy import pseudonymize_identifier
+from src.predictor import VigilancePredictor
 from src.quality_gate import QualityGate
 from src.simulator import StreamSimulator
 
@@ -103,6 +104,10 @@ def run_pipeline(
 
     quality_gate = QualityGate(config.quality)
     decision_engine = AlertDecisionEngine(config.decision)
+    predictor = None
+    if config.inference.enabled:
+        predictor = VigilancePredictor(config.inference.model_path)
+        logger.info(f"Loaded local vigilance model from '{predictor.model_path}'")
 
     mqtt_publisher = MqttPublisher(
         broker_host=config.mqtt.broker_host,
@@ -167,10 +172,21 @@ def run_pipeline(
     try:
         for window in simulator.stream_windows(max_windows=max_windows):
             window_idx = window.get("window_id", processed_count)
-            p_drop = window.get("p_vigilance_drop", 0.0)
 
             # Step A: Evaluate Signal Quality
             quality_eval = quality_gate.evaluate_window(window)
+
+            # Step A2: Run model inference only on physically reliable windows.
+            # The probability for class 1 (vigilance drop) replaces the
+            # simulator/replay placeholder used before a trained model existed.
+            if predictor is not None and quality_eval.is_usable:
+                prediction = predictor.predict(window)
+                p_drop = prediction.p_vigilance_drop
+                window["p_vigilance_drop"] = p_drop
+                window["vigilance_state"] = prediction.state
+                window["vigilance_state_label"] = prediction.state_label
+            else:
+                p_drop = float(window.get("p_vigilance_drop", 0.0))
 
             # Step B: Evaluate Stateful Decision Engine
             ts_iso = window.get("timestamp")
@@ -210,9 +226,11 @@ def run_pipeline(
             alert_label = "[ALERT DISPATCHED]" if decision_result.trigger_alert else "[NORMAL]"
 
             p_drop_display = f"{p_drop:.2f}" if quality_eval.is_usable else "IND"
+            inference_label = window.get("vigilance_state_label", "simulated") if quality_eval.is_usable else "IND"
             logger.info(
                 f"Window #{window_idx:03d} | Signal: {status_label:<15} | "
-                f"P(drop): {p_drop_display:<4} | Sustained: {decision_result.sustained_seconds:02d}s | "
+                f"P(drop): {p_drop_display:<4} | Model: {inference_label:<14} | "
+                f"Sustained: {decision_result.sustained_seconds:02d}s | "
                 f"State: {alert_label} | MQTT: {pub_status}"
             )
 

@@ -75,6 +75,7 @@ def parse_fhir_observation(payload_str: str) -> Dict[str, Any]:
         quality_code = "usable"
         alert_triggered = False
         p_drop_val: Optional[float] = None
+        model_state: Optional[str] = None
 
         for comp in components:
             coding_list = comp.get("code", {}).get("coding", [])
@@ -101,13 +102,23 @@ def parse_fhir_observation(payload_str: str) -> Dict[str, Any]:
                     if "dataAbsentReason" in comp:
                         is_usable = False
 
-        # Classify into calm, ethical qualitative states
+                elif code_name == "model-vigilance-state":
+                    model_state = comp.get("valueCodeableConcept", {}).get("coding", [{}])[0].get("code")
+
+        # Prefer the explicit binary trained-model class. Older messages
+        # without it retain the probability-based fallback.
+        model_state_labels = {
+            "vigilant": "Vigilant",
+            "vigilance-drop": "Vigilance Drop",
+        }
         if not is_usable:
-            state = "Signal Artifact (IND)"
+            state = "Signal Artifact"
         elif alert_triggered or (p_drop_val is not None and p_drop_val >= 0.70):
-            state = "Low Vigilance"
+            state = "Vigilance Drop"
+        elif model_state in model_state_labels:
+            state = model_state_labels[model_state]
         else:
-            state = "Nominal"
+            state = "Vigilant"
 
         return {
             "timestamp": effective_time,
@@ -280,7 +291,7 @@ def main():
     st.markdown("---")
 
     # -------------------------------------------------------------------------
-    # Qualitative Vigilance Timeline (Nominal vs Low Vigilance vs Signal Artifact)
+    # Qualitative binary vigilance timeline (Vigilant, Drop, Signal Artifact)
     # -------------------------------------------------------------------------
     st.subheader("📈 Session Vigilance Rhythm")
 
@@ -291,37 +302,40 @@ def main():
         def map_qualitative_level(row):
             if not row["is_usable"]:
                 return 0  # Signal Artifact / IND
-            return 2 if row["vigilance_state"] == "Low Vigilance" else 1
+            return {
+                "Vigilant": 1,
+                "Vigilance Drop": 2,
+            }.get(row["vigilance_state"], 1)
 
         df["level"] = df.apply(map_qualitative_level, axis=1)
 
         fig = go.Figure()
 
-        # Trace 1: Nominal attention epochs (Calm Green)
-        df_nom = df[df["level"] == 1]
-        if not df_nom.empty:
+        # Trace 1: Vigilant epochs (Calm Green)
+        df_vigilant = df[df["level"] == 1]
+        if not df_vigilant.empty:
             fig.add_trace(
                 go.Scatter(
-                    x=df_nom["epoch_idx"],
-                    y=[1] * len(df_nom),
+                    x=df_vigilant["epoch_idx"],
+                    y=[1] * len(df_vigilant),
                     mode="markers",
-                    name="Nominal Vigilance",
+                    name="Vigilant",
                     marker=dict(size=7, color="#2b8a3e"),
-                    hovertemplate="Epoch #%{x}<br>Status: Nominal<extra></extra>",
+                    hovertemplate="Epoch #%{x}<br>Status: Vigilant<extra></extra>",
                 )
             )
 
-        # Trace 2: Low vigilance epochs (Amber)
-        df_low = df[df["level"] == 2]
-        if not df_low.empty:
+        # Trace 2: Vigilance-drop epochs (Amber)
+        df_drop = df[df["level"] == 2]
+        if not df_drop.empty:
             fig.add_trace(
                 go.Scatter(
-                    x=df_low["epoch_idx"],
-                    y=[2] * len(df_low),
+                    x=df_drop["epoch_idx"],
+                    y=[2] * len(df_drop),
                     mode="markers",
-                    name="Vigilance Decline",
-                    marker=dict(size=8, color="#e67700"),
-                    hovertemplate="Epoch #%{x}<br>Status: Vigilance Decline<extra></extra>",
+                    name="Vigilance Drop",
+                    marker=dict(size=8, color="#d9480f"),
+                    hovertemplate="Epoch #%{x}<br>Status: Vigilance Drop<extra></extra>",
                 )
             )
 
@@ -342,7 +356,7 @@ def main():
         fig.update_layout(
             yaxis=dict(
                 tickvals=[0, 1, 2],
-                ticktext=["Signal Noise (IND)", "Nominal", "Low Vigilance"],
+                ticktext=["Signal Artifact", "Vigilant", "Vigilance Drop"],
                 range=[-0.5, 2.5],
             ),
             xaxis_title="Epoch Sequence (1s window)",

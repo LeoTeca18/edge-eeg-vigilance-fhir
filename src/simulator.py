@@ -33,12 +33,42 @@ Both modes yield standardised window dictionaries conforming to the
 import math
 import random
 import time
+import argparse
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, Generator, List, Optional
 import pandas as pd
 
 from src.acquisition_base import AcquisitionSource
+
+
+def export_synthetic_csv(
+    output_path: str,
+    num_windows: int = 1_000,
+    user_id: str = "user-01",
+    device_id: str = "tgam-headband-01",
+) -> Path:
+    """Generates synthetic EEG windows and writes their full schema to CSV.
+
+    This is deliberately independent of the MQTT/FHIR pipeline so the output
+    retains the raw synthetic features needed for local inspection or model
+    experiments, including ``raw_alpha`` and ``raw_theta``.
+    """
+    if num_windows <= 0:
+        raise ValueError("num_windows must be greater than zero")
+
+    destination = Path(output_path)
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    simulator = StreamSimulator(
+        input_file=None,
+        stream_interval_seconds=0,
+        user_id=user_id,
+        device_id=device_id,
+        loop_playback=False,
+    )
+    windows = [simulator.generate_synthetic_window(index) for index in range(num_windows)]
+    pd.DataFrame(windows).to_csv(destination, index=False)
+    return destination
 
 
 class StreamSimulator(AcquisitionSource):
@@ -210,15 +240,49 @@ class StreamSimulator(AcquisitionSource):
                         "user_id": self.user_id,
                         "device_id": self.device_id,
                         "window_id": step,
-                        "raw_alpha": round(alpha, 3),
-                        "raw_theta": round(theta, 3),
-                        "alpha_theta_ratio": round(alpha / max(theta, 0.001), 3),
+                        # PSD values extracted from EEG can be very small (for
+                        # example 1e-13).  Do not round model features here:
+                        # rounding them to three decimal places would turn them
+                        # into zero before local model inference.
+                        "raw_alpha": float(alpha),
+                        "raw_theta": float(theta),
+                        "alpha_theta_ratio": float(alpha / max(theta, 1e-30)),
                         "contact_quality": round(contact, 1),
                         "imu_motion": round(motion, 3),
                         "p_vigilance_drop": round(p_drop, 4),
                         "blink_count": int(self._extract_column_value(row, ["blink_count", "blinks", "blink"], 0)),
                         "emg_power": round(self._extract_column_value(row, ["emg_power", "emg", "highbeta", "high_beta"], 15.0), 2),
                     }
+                    # Pass enriched spectral features through during CSV replay
+                    # so the model sees the same schema used for training.
+                    for feature_name in (
+                        "raw_delta",
+                        "raw_beta",
+                        "theta_beta_ratio",
+                        "total_band_power",
+                        "alpha_channel_std",
+                        "theta_channel_std",
+                        "alpha_trend",
+                        "frontal_delta_power",
+                        "frontal_theta_power",
+                        "frontal_alpha_power",
+                        "frontal_beta_power",
+                        "central_delta_power",
+                        "central_theta_power",
+                        "central_alpha_power",
+                        "central_beta_power",
+                        "posterior_delta_power",
+                        "posterior_theta_power",
+                        "posterior_alpha_power",
+                        "posterior_beta_power",
+                    ):
+                        if feature_name in row.index:
+                            record[feature_name] = float(row[feature_name])
+                    # Preserve replay-session identifiers so calibrated model
+                    # inference can keep a distinct baseline for each session.
+                    for identifier in ("participant_id", "session_id", "trial"):
+                        if identifier in row.index and pd.notnull(row[identifier]):
+                            record[identifier] = row[identifier]
                     step += 1
                     yield record
                     time.sleep(self.stream_interval_seconds)
@@ -233,3 +297,20 @@ class StreamSimulator(AcquisitionSource):
                 step += 1
                 yield window
                 time.sleep(self.stream_interval_seconds)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Generate a CSV file with synthetic EEG windows.")
+    parser.add_argument("--output", default="data/synthetic_eeg.csv", help="Destination CSV path.")
+    parser.add_argument("--windows", type=int, default=1_000, help="Number of synthetic windows to generate.")
+    parser.add_argument("--user-id", default="user-01", help="Synthetic subject identifier.")
+    parser.add_argument("--device-id", default="tgam-headband-01", help="Synthetic device identifier.")
+    arguments = parser.parse_args()
+
+    created_file = export_synthetic_csv(
+        output_path=arguments.output,
+        num_windows=arguments.windows,
+        user_id=arguments.user_id,
+        device_id=arguments.device_id,
+    )
+    print(f"Generated {arguments.windows} synthetic EEG windows in {created_file}")
