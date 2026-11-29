@@ -173,7 +173,7 @@ def hash_files(root: Path, pattern: str = "sub-*/ses-*/behavioral/PVT.mat") -> d
         with open(path, "rb") as fh:
             for chunk in iter(lambda: fh.read(1 << 20), b""):
                 h.update(chunk)
-        out[str(path.relative_to(root))] = h.hexdigest()
+        out[path.relative_to(root).as_posix()] = h.hexdigest()
     return out
 
 
