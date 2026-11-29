@@ -70,6 +70,9 @@ class VigilancePredictor:
         loaded_artifact: Any = joblib.load(path)
         self.decision_threshold = 0.50
         self.baseline_windows = 0
+        # Non-model artifact entries (e.g. trained_on_participants,
+        # heldout_participants, label_warning) for provenance display/logging.
+        self.metadata: Dict[str, Any] = {}
         self._baseline_samples: Dict[Tuple[str, str], list[Dict[str, float]]] = {}
 
         # Newer COG-BCI artifacts contain deployment metadata.  Earlier plain
@@ -79,6 +82,7 @@ class VigilancePredictor:
             self.model = loaded_artifact["model"]
             self.decision_threshold = float(loaded_artifact.get("decision_threshold", 0.50))
             self.baseline_windows = int(loaded_artifact.get("baseline_windows", 0))
+            self.metadata = {key: value for key, value in loaded_artifact.items() if key != "model"}
         else:
             self.model = loaded_artifact
         self._validate_model_schema()

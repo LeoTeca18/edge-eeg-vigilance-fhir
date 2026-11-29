@@ -28,7 +28,7 @@ patches the broker host accordingly.
 
 import os
 from pathlib import Path
-from typing import Optional
+from typing import Literal, Optional
 import yaml
 from pydantic import BaseModel, Field
 
@@ -104,6 +104,18 @@ class DecisionConfig(BaseModel):
             "back-to-back alerts that would overwhelm the user."
         ),
     )
+    window_step_seconds: Optional[float] = Field(
+        default=None,
+        description=(
+            "Declared time span of one window in seconds. Required for replay of "
+            "the COG-BCI feature CSV (one row = one 8 s epoch); None lets the "
+            "engine infer the step from timestamps (live sources)."
+        ),
+    )
+    max_gap_seconds: Optional[float] = Field(
+        default=None,
+        description="Gap that resets persistence; None = 3 x window step.",
+    )
     max_alerts_per_hour: int = Field(
         default=2,
         description=(
@@ -137,6 +149,10 @@ class SimulatorConfig(BaseModel):
         default="tgam-headband-01",
         description="EEG headband device identifier embedded in FHIR Device references",
     )
+    random_seed: Optional[int] = Field(
+        default=None,
+        description="Seed for the scripted synthetic generator (reproducible demo runs).",
+    )
     input_file: Optional[str] = Field(
         default=None,
         description=(
@@ -160,6 +176,13 @@ class QualityConfig(BaseModel):
     are NOT dropped — they are preserved in FHIR with status ``indeterminate``
     and a ``dataAbsentReason`` of ``unreliable``.
     """
+    unmeasured_policy: Literal["pass_unverified", "reject"] = Field(
+        default="pass_unverified",
+        description=(
+            "How the gate treats windows whose quality fields were not measured "
+            "by the source: label them unverified (demo keeps running) or reject."
+        ),
+    )
     contact_quality_max_threshold: float = Field(
         default=50.0,
         description=(
@@ -202,7 +225,7 @@ class InferenceConfig(BaseModel):
         description="Whether the edge gateway replaces simulated probabilities with model inference.",
     )
     model_path: str = Field(
-        default="models/vigilance_model.joblib",
+        default="models/vigilance_model_heldout.joblib",
         description="Path to the joblib artifact trained with raw_alpha and raw_theta.",
     )
 
@@ -222,7 +245,7 @@ class PrivacyConfig(BaseModel):
         description="Maximum days to retain published observations in local store before purge (Art. 16).",
     )
     legal_basis: str = Field(
-        default="Art. 11, II, c (Health Research / Academic Study)",
+        default="LGPD Art. 11, I (specific and highlighted written consent)",
         description="Declared LGPD legal basis for processing sensitive health/EEG data.",
     )
 

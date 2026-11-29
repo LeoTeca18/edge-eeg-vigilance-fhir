@@ -1,0 +1,176 @@
+{
+  "environment": {
+    "data": "data/cog_bci_pvt_features.csv",
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "python": "3.13.18",
+    "seed": 42,
+    "sklearn": "1.9.0"
+  },
+  "heldout_participants": [
+    "sub-03",
+    "sub-23"
+  ],
+  "n_bootstrap": 2000,
+  "replay": {
+    "baselines_same_windows": {
+      "previous_trial_rt": {
+        "auprc": 0.311832,
+        "auprc_ci95": [
+          0.308176,
+          0.315808
+        ],
+        "auroc": 0.483443,
+        "auroc_ci95": [
+          0.477988,
+          0.48869
+        ],
+        "n_bootstrap_used": 2000
+      },
+      "time_on_task_linear": {
+        "auprc": 0.381278,
+        "auprc_ci95": [
+          0.35122,
+          0.409173
+        ],
+        "auroc": 0.620319,
+        "auroc_ci95": [
+          0.608929,
+          0.631065
+        ],
+        "n_bootstrap_used": 2000
+      },
+      "trial_position_lookup": {
+        "auprc": 1.0,
+        "auprc_ci95": [
+          1.0,
+          1.0
+        ],
+        "auroc": 1.0,
+        "auroc_ci95": [
+          1.0,
+          1.0
+        ],
+        "n_bootstrap_used": 2000
+      }
+    },
+    "current_artifact_in_sample": {
+      "at_artifact_threshold": {
+        "balanced_accuracy": 0.989583,
+        "fn": 0,
+        "fp": 7,
+        "precision": 0.936364,
+        "recall": 1.0,
+        "threshold": 0.537226,
+        "tn": 329,
+        "tp": 103
+      },
+      "auprc": 0.998693,
+      "auprc_ci95_session_bootstrap": [
+        0.996404,
+        1.0
+      ],
+      "auroc": 0.999595,
+      "auroc_ci95_session_bootstrap": [
+        0.998929,
+        1.0
+      ],
+      "n_calibration_windows": 60,
+      "n_positive": 103,
+      "n_windows_above_threshold": 110,
+      "n_windows_scored": 439,
+      "per_session_auroc": {
+        "sub-03/ses-S1": 1.0,
+        "sub-03/ses-S2": 1.0,
+        "sub-03/ses-S3": 0.997768,
+        "sub-23/ses-S1": 1.0,
+        "sub-23/ses-S2": 1.0,
+        "sub-23/ses-S3": 1.0
+      },
+      "prevalence": 0.234624
+    },
+    "heldout_artifact": {
+      "at_artifact_threshold": {
+        "balanced_accuracy": 0.516831,
+        "fn": 98,
+        "fp": 5,
+        "precision": 0.5,
+        "recall": 0.048544,
+        "threshold": 0.581227,
+        "tn": 331,
+        "tp": 5
+      },
+      "auprc": 0.27714,
+      "auprc_ci95_session_bootstrap": [
+        0.233112,
+        0.342198
+      ],
+      "auroc": 0.543689,
+      "auroc_ci95_session_bootstrap": [
+        0.480845,
+        0.600348
+      ],
+      "n_calibration_windows": 60,
+      "n_positive": 103,
+      "n_windows_above_threshold": 10,
+      "n_windows_scored": 439,
+      "per_session_auroc": {
+        "sub-03/ses-S1": 0.59623,
+        "sub-03/ses-S2": 0.480042,
+        "sub-03/ses-S3": 0.59933,
+        "sub-23/ses-S1": 0.428571,
+        "sub-23/ses-S2": 0.62395,
+        "sub-23/ses-S3": 0.59127
+      },
+      "prevalence": 0.234624
+    }
+  },
+  "replay_csv": "data/demo_replay_heldout.csv",
+  "replay_rows": 499,
+  "selection_rule": "numpy default_rng(42).choice over participants sorted by ID, excluding ['sub-17', 'sub-27']",
+  "training": {
+    "artifact": "models/vigilance_model_heldout.joblib",
+    "decision_threshold": 0.581227,
+    "inner_loso_auprc": 0.26134,
+    "inner_loso_auroc": 0.514048,
+    "inner_threshold_metrics": {
+      "balanced_accuracy": 0.5101,
+      "fn": 1271,
+      "fp": 68,
+      "precision": 0.413793,
+      "recall": 0.036391,
+      "threshold": 0.581227,
+      "tn": 4132,
+      "tp": 48
+    },
+    "n_train_positive": 1319,
+    "n_train_windows": 5519,
+    "trained_on_participants": [
+      "sub-01",
+      "sub-02",
+      "sub-04",
+      "sub-05",
+      "sub-06",
+      "sub-07",
+      "sub-08",
+      "sub-10",
+      "sub-11",
+      "sub-12",
+      "sub-13",
+      "sub-14",
+      "sub-15",
+      "sub-16",
+      "sub-17",
+      "sub-18",
+      "sub-19",
+      "sub-20",
+      "sub-21",
+      "sub-22",
+      "sub-24",
+      "sub-25",
+      "sub-26",
+      "sub-28",
+      "sub-29"
+    ]
+  }
+}

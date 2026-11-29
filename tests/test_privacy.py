@@ -1,25 +1,33 @@
-"""Unit tests for the LGPD Privacy & Data Governance Module (Lei nº 13.709/2018).
+"""Unit tests for the LGPD privacy module.
 
 These tests verify that:
-    1. Direct personal identifiers (email, CPF, names) are strictly pseudonymised (Art. 13).
-    2. Opaque pseudo-identifiers (e.g. "user-01", "anon-xxx") are preserved.
-    3. The FHIR Meta security tag is properly generated with HL7 v3 Confidentiality 'R'.
-    4. FHIR Observations built by the builder include the LGPD Meta security tag.
+    1. Direct identifiers (e-mail, CPF, full names, bare first names) are
+       pseudonymised; only allow-listed opaque formats pass through.
+    2. A secret key (HMAC) changes the pseudonym; the legacy salt stays
+       deterministic for backward compatibility.
+    3. The FHIR Meta security tag carries HL7 v3 Confidentiality 'R' and is an
+       R4B element; HTEST is available for synthetic data.
+    4. Observations built by the builder carry the security tag.
 """
 
-from fhir.resources.observation import Observation
-from src.privacy import pseudonymize_identifier, get_fhir_lgpd_security_meta
+from fhir.resources.R4B.meta import Meta
+
 from src.fhir_builder import build_fhir_observation
+from src.privacy import (
+    PSEUDONYM_KEY_ENV,
+    get_fhir_lgpd_security_meta,
+    get_test_data_security_coding,
+    is_opaque_identifier,
+    pseudonymize_identifier,
+)
 from src.quality_gate import QualityEvaluation, QualityGateResult
 
 
-def test_pseudonymize_direct_pii():
-    """Verifies that direct personal identifiers (emails, CPFs, full names)
-    are hashed into safe, opaque pseudonyms.
-    """
-    email_id = "paciente.joao@hospital.com.br"
+def test_pseudonymize_direct_pii(monkeypatch):
+    monkeypatch.delenv(PSEUDONYM_KEY_ENV, raising=False)
+    email_id = "fictitious.participant@example.com"
     cpf_id = "123.456.789-00"
-    name_id = "Leonardo Silva de Oliveira"
+    name_id = "Fictitious Participant Name"
 
     pseudo_email = pseudonymize_identifier(email_id)
     pseudo_cpf = pseudonymize_identifier(cpf_id)
@@ -28,26 +36,44 @@ def test_pseudonymize_direct_pii():
     assert pseudo_email.startswith("anon-")
     assert pseudo_cpf.startswith("anon-")
     assert pseudo_name.startswith("anon-")
-
-    # Direct PII must NOT appear anywhere in the pseudonym string
-    assert "joao" not in pseudo_email
+    assert "fictitious" not in pseudo_email
     assert "123" not in pseudo_cpf
     assert "Silva" not in pseudo_name
-
-    # Idempotent / deterministic with same salt
+    # Deterministic with the same (legacy) salt
     assert pseudonymize_identifier(email_id) == pseudo_email
 
 
+def test_bare_first_name_is_not_passed_through(monkeypatch):
+    """Regression: a single word without spaces used to be kept verbatim."""
+    monkeypatch.delenv(PSEUDONYM_KEY_ENV, raising=False)
+    for raw in ("maria", "Joao", "volunteer_b", "ana-2"):
+        pseudo = pseudonymize_identifier(raw)
+        assert pseudo.startswith("anon-")
+        assert raw.lower() not in pseudo.lower()
+
+
 def test_preserve_opaque_identifiers():
-    """Verifies that already opaque/anonymised identifiers are preserved."""
-    assert pseudonymize_identifier("user-01") == "user-01"
-    assert pseudonymize_identifier("subject-42") == "subject-42"
-    assert pseudonymize_identifier("anon-1234abcd") == "anon-1234abcd"
+    for opaque in ("user-01", "subject-42", "sub-17", "P01", "P003", "anon-1234abcd",
+                   "123e4567-e89b-12d3-a456-426614174000"):
+        assert is_opaque_identifier(opaque)
+        assert pseudonymize_identifier(opaque) == opaque
+
+
+def test_keyed_hmac_pseudonym_differs_from_legacy(monkeypatch):
+    monkeypatch.delenv(PSEUDONYM_KEY_ENV, raising=False)
+    legacy = pseudonymize_identifier("maria")
+    monkeypatch.setenv(PSEUDONYM_KEY_ENV, "test-only-key")
+    keyed = pseudonymize_identifier("maria")
+    assert keyed.startswith("anon-") and len(keyed) == len("anon-") + 12
+    assert keyed != legacy
+    assert pseudonymize_identifier("maria") == keyed
+    # An explicit salt keeps the legacy formula even with a key present
+    assert pseudonymize_identifier("maria", salt="edge-eeg-lgpd-salt") == legacy
 
 
 def test_fhir_lgpd_meta_security():
-    """Verifies that the generated FHIR Meta includes HL7 Confidentiality 'R'."""
     meta = get_fhir_lgpd_security_meta()
+    assert isinstance(meta, Meta)  # R4B element
     assert meta.security is not None
     assert len(meta.security) == 1
     assert meta.security[0].system == "http://terminology.hl7.org/CodeSystem/v3-Confidentiality"
@@ -55,8 +81,13 @@ def test_fhir_lgpd_meta_security():
     assert meta.security[0].display == "Restricted"
 
 
+def test_test_data_security_coding():
+    coding = get_test_data_security_coding()
+    assert coding.system == "http://terminology.hl7.org/CodeSystem/v3-ActReason"
+    assert coding.code == "HTEST"
+
+
 def test_fhir_observation_has_lgpd_meta():
-    """Verifies that build_fhir_observation() attaches the LGPD security meta tag."""
     window = {
         "timestamp": "2026-10-15T12:00:00Z",
         "window_id": 1,
@@ -64,17 +95,9 @@ def test_fhir_observation_has_lgpd_meta():
         "alpha_theta_ratio": 1.2,
     }
     quality_eval = QualityEvaluation(
-        status=QualityGateResult.USABLE,
-        reasons=[],
-        contact_quality=0.0,
-        imu_motion=0.1,
+        status=QualityGateResult.USABLE, reasons=[], contact_quality=0.0, imu_motion=0.1,
     )
-    obs = build_fhir_observation(
-        window=window,
-        quality_eval=quality_eval,
-        user_id="user-01",
-        device_id="tgam-01",
-    )
+    obs = build_fhir_observation(window=window, quality_eval=quality_eval, user_id="user-01", device_id="tgam-01")
 
     assert obs.meta is not None
     assert obs.meta.security is not None

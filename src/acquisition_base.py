@@ -20,10 +20,14 @@ HOW IT WORKS
 ``AcquisitionSource`` defines a single abstract method:
 ``stream_windows(max_windows)`` → Generator[Dict, None, None].
 
-Concrete implementations (``StreamSimulator``, ``TgamBleStub``) inherit
-from this base class and provide their own window generation logic.  The
-gateway instantiates the appropriate source based on configuration and
-passes it to the processing loop.
+Concrete implementations (``StreamSimulator``, the ThinkGear sources in
+``src/thinkgear/sources.py`` -- ``ExportReplaySource``,
+``SyntheticThinkGearSource``, ``SerialThinkGearSource`` -- and the legacy
+``TgamBleStub``) inherit from this base class and provide their own window
+generation logic.  The gateway instantiates the appropriate source from the
+``source.type`` key of ``config/config.yaml`` and passes it to the processing
+loop.  A source sets a key to ``None`` when the measurement does not exist
+(e.g. no POOR_SIGNAL in an app export); consumers must not read that as 0.
 """
 
 from abc import ABC, abstractmethod
@@ -100,6 +104,7 @@ class TgamBleStub(AcquisitionSource):
         mode before it has been implemented.
         """
         raise NotImplementedError(
-            "Live TGAM BLE ingestion is not yet implemented. "
-            "Use StreamSimulator for file replay or synthetic generation."
+            "Live TGAM BLE ingestion is not implemented. BrainLink headbands are "
+            "read over a serial / Bluetooth SPP port: use source.type 'serial' "
+            "(src/thinkgear/sources.py::SerialThinkGearSource)."
         )

@@ -163,3 +163,128 @@ def test_hourly_alert_budget_limit():
     last_res = res_list_3[-1]
     assert last_res.budget_exceeded is True
     assert "budget exceeded" in last_res.reason.lower()
+
+
+# ---------------------------------------------------------------------------
+# Time-based persistence (independent of window cadence)
+# ---------------------------------------------------------------------------
+
+def _drop_cfg(**kw):
+    base = dict(persistence_n_seconds=30, probability_threshold=0.70,
+                refractory_minutes=20, max_alerts_per_hour=2)
+    base.update(kw)
+    return DecisionConfig(**base)
+
+
+T0 = datetime(2026, 11, 30, 21, 0, 0, tzinfo=timezone.utc)
+
+
+def _first_fire(engine, step_s, n, p=0.9, playback_step_s=None):
+    """Feeds n above-threshold windows; returns 1-based index of first alert."""
+    ts_step = playback_step_s if playback_step_s is not None else step_s
+    for i in range(n):
+        res = engine.process_window(p, True, T0 + timedelta(seconds=i * ts_step))
+        if res.trigger_alert:
+            return i + 1, res
+    return None, res
+
+
+def test_persistence_1hz_inferred_fires_after_30s():
+    idx, res = _first_fire(AlertDecisionEngine(_drop_cfg()), 1.0, 60)
+    assert idx == 30
+    assert res.sustained_seconds == 30
+    assert res.window_step_seconds == pytest.approx(1.0)
+
+
+def test_persistence_0125hz_inferred_fires_after_4_windows():
+    """8 s windows: 4 windows cover 32 s >= 30 s (window-count rule needed 30 windows = 240 s)."""
+    engine = AlertDecisionEngine(_drop_cfg())
+    idx, res = _first_fire(engine, 8.0, 10)
+    assert idx == 4
+    assert res.sustained_seconds == 32
+    assert res.sustained_windows == 4
+    assert res.window_step_seconds == pytest.approx(8.0)
+
+
+def test_persistence_declared_step_ignores_playback_cadence():
+    """8 s windows replayed at 1 window/s: declared step keeps signal time."""
+    engine = AlertDecisionEngine(_drop_cfg(), window_step_seconds=8.0)
+    idx, res = _first_fire(engine, 8.0, 10, playback_step_s=1.0)
+    assert idx == 4
+    assert res.sustained_seconds == 32
+
+
+def test_persistence_declared_step_1hz():
+    engine = AlertDecisionEngine(_drop_cfg(), window_step_seconds=1.0)
+    idx, _ = _first_fire(engine, 1.0, 60)
+    assert idx == 30
+
+
+def test_gap_resets_streak_1hz():
+    engine = AlertDecisionEngine(_drop_cfg())
+    for i in range(20):
+        engine.process_window(0.9, True, T0 + timedelta(seconds=i))
+    assert engine.consecutive_drop_seconds == 20
+    # 10 s without windows (> 3 x 1 s): streak restarts at the next window.
+    res = engine.process_window(0.9, True, T0 + timedelta(seconds=29))
+    assert res.gap_detected is True
+    assert res.sustained_seconds == 1
+    assert res.trigger_alert is False
+
+
+def test_gap_resets_streak_0125hz():
+    engine = AlertDecisionEngine(_drop_cfg())
+    for i in range(3):
+        engine.process_window(0.9, True, T0 + timedelta(seconds=8 * i))
+    assert engine.consecutive_drop_seconds == 24
+    # Next window arrives 40 s later (> 3 x 8 s): gap, no alert.
+    res = engine.process_window(0.9, True, T0 + timedelta(seconds=16 + 40))
+    assert res.gap_detected is True
+    assert res.trigger_alert is False
+    assert res.sustained_seconds == 8
+
+
+def test_small_jitter_and_single_missing_window_are_not_gaps():
+    engine = AlertDecisionEngine(_drop_cfg())
+    times = [0, 1.1, 1.9, 3.0, 5.0]  # one missing window between 3.0 and 5.0
+    for t in times:
+        res = engine.process_window(0.9, True, T0 + timedelta(seconds=t))
+        assert res.gap_detected is False
+    assert res.sustained_seconds == 6  # 5 s span + 1 s step
+
+
+def test_unusable_window_still_resets_streak_with_timestamps():
+    engine = AlertDecisionEngine(_drop_cfg())
+    for i in range(3):
+        engine.process_window(0.9, True, T0 + timedelta(seconds=8 * i))
+    res = engine.process_window(0.9, False, T0 + timedelta(seconds=24))
+    assert res.sustained_seconds == 0
+    res = engine.process_window(None, False, T0 + timedelta(seconds=32))
+    assert res.sustained_seconds == 0 and res.trigger_alert is False
+
+
+def test_refractory_and_hourly_cap_hold_with_8s_windows():
+    engine = AlertDecisionEngine(_drop_cfg(refractory_minutes=20, max_alerts_per_hour=2))
+    fired = []
+    # 70 minutes of continuous drop at 0.125 Hz.
+    for i in range(int(70 * 60 / 8)):
+        ts = T0 + timedelta(seconds=8 * i)
+        if engine.process_window(0.9, True, ts).trigger_alert:
+            fired.append((ts - T0).total_seconds())
+    # First at 24 s (4th window), then each time refractory (1200 s) expires.
+    assert fired[0] == 24
+    assert all(b - a >= 1200 for a, b in zip(fired, fired[1:]))
+    # Never more than 2 alerts in any rolling hour.
+    for t in fired:
+        assert sum(1 for u in fired if t - 3600 < u <= t) <= 2
+
+
+def test_no_timestamp_uses_synthetic_clock():
+    engine = AlertDecisionEngine(_drop_cfg(), window_step_seconds=8.0)
+    results = [engine.process_window(0.9, True) for _ in range(4)]
+    assert [r.trigger_alert for r in results] == [False, False, False, True]
+
+
+def test_invalid_declared_step_rejected():
+    with pytest.raises(ValueError):
+        AlertDecisionEngine(_drop_cfg(), window_step_seconds=0)

@@ -2,89 +2,142 @@
 
 WHY THIS MODULE EXISTS
 ----------------------
-In healthcare IoT (IoHT) and biomedical signal processing, EEG telemetry and
-cognitive vigilance states are classified as **Sensitive Personal Data**
-(Art. 5º, II da LGPD — dados pessoais sobre a saúde).
+EEG-derived telemetry (band powers, vigilance-state estimates) linked to a
+person is treated here as **sensitive personal data**. LGPD Art. 5, II lists
+"dado referente à saúde ou à vida sexual, dado genético ou biométrico, quando
+vinculado a uma pessoa natural" (source:
+https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm).
+Whether a frontal wellness signal is "health" or "biometric" data is a legal
+reading, not a technical fact; the project adopts the conservative reading.
 
-Under the Brazilian General Data Protection Law (LGPD, Lei nº 13.709/2018),
-processing health data requires strict adherence to:
+What this module does (technical safeguards, not legal advice):
 
-    1. **Legal Basis (Art. 11, II, 'c')**: Academic and health research
-       guaranteeing pseudonymisation whenever possible.
-    2. **Minimisation (Art. 6º, III)**: Processing only what is strictly
-       necessary for vigilance detection.
-    3. **Pseudonymisation (Art. 13 & Art. 5º, XI)**: Ensuring direct identifiers
-       (names, CPF, emails) never enter the telemetry pipeline or FHIR resources.
-    4. **Right to Erasure (Art. 18, VI)**: Allowing data subjects to request
-       immediate deletion of their stored observations.
-    5. **Storage Limitation (Art. 16)**: Purging published edge telemetry
-       after a configurable retention period.
-    6. **Security & Confidentiality (Art. 46 & Art. 6º, VII)**: Tagging all
-       FHIR Observations with HL7 v3 Confidentiality 'R' (Restricted).
+    1. **Pseudonymisation of subject identifiers** (concept of LGPD Art. 13,
+       § 4: a datum "perde a possibilidade de associação, direta ou indireta,
+       a um indivíduo, senão pelo uso de informação adicional mantida
+       separadamente pelo controlador"). Pseudonymised data is still personal
+       data. Anonymisation (Art. 5, XI) is a different, stronger concept and is
+       NOT what this module provides.
+    2. **Minimisation (Art. 6, III)**: only opaque identifiers reach MQTT
+       topics and FHIR resources.
+    3. **Security labelling (Art. 46)**: every FHIR resource carries the HL7 v3
+       Confidentiality code ``R`` (Restricted).
+
+The declared legal basis lives in ``config.privacy.legal_basis`` and is
+discussed in ``docs/lgpd_compliance.md`` (proposed: Art. 11, I — specific and
+highlighted consent).
 """
 
 import hashlib
+import hmac
+import logging
+import os
 import re
 from typing import Optional
-from fhir.resources.coding import Coding
-from fhir.resources.meta import Meta
+
+from fhir.resources.R4B.coding import Coding
+from fhir.resources.R4B.meta import Meta
+
+logger = logging.getLogger(__name__)
+
+# Environment variable holding the secret pseudonymisation key. It must never be
+# committed. Without it, the legacy public salt is used (weak: anyone with the
+# repository can recompute the pseudonym of a guessed e-mail or name).
+PSEUDONYM_KEY_ENV = "BRAINPAUSE_PSEUDONYM_KEY"
+_LEGACY_SALT = "edge-eeg-lgpd-salt"
+
+# Identifiers that are already opaque and may be passed through unchanged.
+# Anything else (a first name without spaces, a nickname, an e-mail, a CPF)
+# is hashed. Allow-list instead of block-list: a bare first name such as
+# "maria" used to pass through unchanged.
+_OPAQUE_ID_PATTERN = re.compile(
+    r"^(?:"
+    r"P\d{2,3}"                       # project participant IDs (P01, P02, ...)
+    r"|user-\d{1,6}"                  # demo/synthetic users
+    r"|sub(?:ject)?-\d{1,6}"          # public dataset subjects (sub-17)
+    r"|anon-[0-9a-f]{8,64}"           # output of this function
+    r"|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"  # UUID
+    r")$"
+)
+
+# HL7 terminology canonical URLs (http://terminology.hl7.org/...).
+HL7_CONFIDENTIALITY_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-Confidentiality"
+HL7_ACT_REASON_SYSTEM = "http://terminology.hl7.org/CodeSystem/v3-ActReason"
 
 
-# Pre-compiled regex to detect common direct personal identifiers
-_EMAIL_PATTERN = re.compile(r"^[\w\.-]+@[\w\.-]+\.\w+$")
-_CPF_PATTERN = re.compile(r"^\d{3}\.?\d{3}\.?\d{3}-?\d{2}$")
+def is_opaque_identifier(raw_id: str) -> bool:
+    """Returns True when ``raw_id`` matches an allow-listed opaque ID format."""
+    return bool(_OPAQUE_ID_PATTERN.match(str(raw_id).strip()))
 
 
-def pseudonymize_identifier(raw_id: str, salt: str = "edge-eeg-lgpd-salt") -> str:
-    """Ensures an identifier is strictly pseudonymised before pipeline ingestion.
+def pseudonymize_identifier(raw_id: str, salt: Optional[str] = None) -> str:
+    """Ensures an identifier is pseudonymised before pipeline ingestion.
 
-    If ``raw_id`` is already an opaque pseudo-identifier (e.g. ``user-01``,
-    ``sub-042``, ``anon-a1b2c3d4``, or a UUID), it is preserved.
+    Opaque identifiers (``P01``, ``user-01``, ``sub-042``, ``anon-…``, UUIDs)
+    are preserved. Any other value is replaced by ``anon-<12 hex chars>``.
 
-    If ``raw_id`` contains direct PII (such as an email address, CPF, or
-    full name), it is irreversibly hashed using salted SHA-256 to produce
-    a safe pseudonym: ``anon-<12-hex-chars>``.
+    Key handling:
+        - If ``salt`` is given, ``sha256(f"{salt}:{raw_id}")`` is used
+          (legacy, deterministic; kept for backward compatibility).
+        - Else, if the environment variable ``BRAINPAUSE_PSEUDONYM_KEY`` is
+          set, ``HMAC-SHA256(key, raw_id)`` is used. This is the recommended
+          mode: without the key, a guessed identifier cannot be linked to its
+          pseudonym.
+        - Else the legacy public salt is used and a warning is logged.
+
+    The result is a pseudonym, not an anonymous identifier: whoever holds the
+    key (or the public legacy salt) and a candidate identifier can re-link it.
 
     Args:
         raw_id: The raw subject/user identifier from config or ingestion.
-        salt: Secret salt for HMAC/hashing to prevent rainbow table attacks.
+        salt: Optional explicit salt (legacy mode).
 
     Returns:
-        A privacy-safe pseudonym string suitable for FHIR and MQTT.
+        A pseudonym string suitable for FHIR resource ids and MQTT topics.
     """
     raw_str = str(raw_id).strip()
+    if is_opaque_identifier(raw_str):
+        return raw_str
 
-    # Detect obvious direct PII (e-mails, CPFs, or names with spaces)
-    is_direct_pii = bool(
-        _EMAIL_PATTERN.match(raw_str)
-        or _CPF_PATTERN.match(raw_str)
-        or (" " in raw_str and len(raw_str) > 5)
-    )
-
-    if is_direct_pii:
+    key = os.environ.get(PSEUDONYM_KEY_ENV)
+    if salt is None and key:
+        digest = hmac.new(key.encode("utf-8"), raw_str.encode("utf-8"), hashlib.sha256).hexdigest()[:12]
+    else:
+        if salt is None:
+            logger.warning(
+                "Pseudonymising with the public legacy salt; set %s for keyed HMAC pseudonyms.",
+                PSEUDONYM_KEY_ENV,
+            )
+            salt = _LEGACY_SALT
         digest = hashlib.sha256(f"{salt}:{raw_str}".encode("utf-8")).hexdigest()[:12]
-        return f"anon-{digest}"
-
-    # If it's already an opaque identifier, return it as-is
-    return raw_str
+    return f"anon-{digest}"
 
 
 def get_fhir_lgpd_security_meta() -> Meta:
-    """Returns HL7 FHIR R4 Meta security tags for LGPD sensitive health data.
+    """Returns FHIR R4/R4B ``Meta`` with the HL7 v3 Confidentiality 'R' label.
 
-    Tags the Observation with HL7 v3 Confidentiality 'R' (Restricted),
-    signalling downstream EHR/EMR consumers that this resource contains
-    sensitive physiological data protected by health privacy regulations.
+    'R' (Restricted) signals downstream consumers that the resource carries
+    sensitive physiological data. The builder adds provenance tags on top.
 
     Returns:
-        A FHIR R4 Meta resource with the appropriate security coding.
+        A FHIR R4B ``Meta`` element with the security coding.
     """
     return Meta(
         security=[
             Coding(
-                system="http://terminology.hl7.org/CodeSystem/v3-Confidentiality",
+                system=HL7_CONFIDENTIALITY_SYSTEM,
                 code="R",
                 display="Restricted",
             )
         ]
     )
+
+
+def get_test_data_security_coding() -> Coding:
+    """HL7 v3 ActReason ``HTEST`` ("test health data") security label.
+
+    Definition (terminology.hl7.org, v3-ActReason): "To perform one or more
+    operations on information that is simulated or synthetic health data".
+    Applied to Observations produced from the synthetic signal generator.
+    """
+    return Coding(system=HL7_ACT_REASON_SYSTEM, code="HTEST", display="test health data")

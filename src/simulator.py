@@ -227,7 +227,7 @@ class StreamSimulator(AcquisitionSource):
                         row, ["raw_theta", "theta", "theta_power"], 10.0
                     )
                     p_drop = self._extract_column_value(
-                        row, ["p_vigilance_drop", "vigilance_drop", "p_drop", "drowsy", "drowsiness"], 0.3
+                        row, ["p_vigilance_drop", "p_drop"], 0.3
                     )
 
                     # Adapt commercial TGAM 'attention' index (0-100) if p_vigilance_drop is not directly present

@@ -1,0 +1,203 @@
+{
+  "defect1_label": {
+    "distinct_label_patterns": 1,
+    "distinct_lapse_trial_sets": 1,
+    "distinct_rt_sequences": 3,
+    "label_is_deterministic_function_of_trial": true,
+    "lapse_trials": [
+      7,
+      14,
+      31,
+      53,
+      61
+    ],
+    "median_pairwise_rt_correlation_across_sessions": 1.0,
+    "positive_trials": [
+      2,
+      3,
+      4,
+      5,
+      6,
+      9,
+      10,
+      11,
+      12,
+      13,
+      26,
+      27,
+      28,
+      29,
+      30,
+      48,
+      49,
+      50,
+      51,
+      52,
+      56,
+      57,
+      58,
+      59,
+      60
+    ],
+    "positives": 2100,
+    "prevalence": 0.299231,
+    "rt_sequence_members": {
+      "sequence_0": [
+        "sub-01/ses-S2",
+        "sub-02/ses-S2",
+        "sub-03/ses-S1",
+        "sub-05/ses-S1",
+        "sub-05/ses-S2",
+        "sub-06/ses-S1",
+        "sub-06/ses-S2",
+        "sub-07/ses-S1",
+        "sub-07/ses-S2",
+        "sub-07/ses-S3",
+        "sub-08/ses-S1",
+        "sub-08/ses-S3",
+        "sub-10/ses-S1",
+        "sub-10/ses-S2",
+        "sub-11/ses-S1",
+        "sub-11/ses-S2",
+        "sub-11/ses-S3",
+        "sub-12/ses-S1",
+        "sub-12/ses-S2",
+        "sub-13/ses-S1",
+        "sub-13/ses-S2",
+        "sub-13/ses-S3",
+        "sub-14/ses-S1",
+        "sub-15/ses-S1",
+        "sub-15/ses-S2",
+        "sub-15/ses-S3",
+        "sub-16/ses-S1",
+        "sub-17/ses-S1",
+        "sub-18/ses-S1",
+        "sub-18/ses-S2",
+        "sub-19/ses-S2",
+        "sub-19/ses-S3",
+        "sub-20/ses-S1",
+        "sub-21/ses-S1",
+        "sub-21/ses-S2",
+        "sub-21/ses-S3",
+        "sub-22/ses-S1",
+        "sub-22/ses-S2",
+        "sub-23/ses-S3",
+        "sub-24/ses-S1",
+        "sub-24/ses-S2",
+        "sub-25/ses-S1",
+        "sub-25/ses-S3",
+        "sub-26/ses-S1",
+        "sub-26/ses-S2",
+        "sub-26/ses-S3",
+        "sub-27/ses-S1",
+        "sub-28/ses-S1",
+        "sub-28/ses-S2",
+        "sub-29/ses-S1"
+      ],
+      "sequence_1": [
+        "sub-01/ses-S1",
+        "sub-01/ses-S3",
+        "sub-02/ses-S1",
+        "sub-02/ses-S3",
+        "sub-03/ses-S2",
+        "sub-04/ses-S1",
+        "sub-04/ses-S2",
+        "sub-04/ses-S3",
+        "sub-05/ses-S3",
+        "sub-08/ses-S2",
+        "sub-10/ses-S3",
+        "sub-14/ses-S2",
+        "sub-14/ses-S3",
+        "sub-16/ses-S2",
+        "sub-16/ses-S3",
+        "sub-17/ses-S2",
+        "sub-17/ses-S3",
+        "sub-18/ses-S3",
+        "sub-19/ses-S1",
+        "sub-20/ses-S2",
+        "sub-20/ses-S3",
+        "sub-23/ses-S1",
+        "sub-23/ses-S2",
+        "sub-24/ses-S3",
+        "sub-25/ses-S2",
+        "sub-27/ses-S2",
+        "sub-27/ses-S3",
+        "sub-28/ses-S3",
+        "sub-29/ses-S2",
+        "sub-29/ses-S3"
+      ],
+      "sequence_2": [
+        "sub-03/ses-S3",
+        "sub-06/ses-S3",
+        "sub-12/ses-S3",
+        "sub-22/ses-S3"
+      ]
+    },
+    "rt_sequence_pairwise_differences": {
+      "sequence_0_vs_1": {
+        "common_trials": 83,
+        "max_abs_rt_diff_s": 0.0,
+        "trials_with_different_rt": 0
+      },
+      "sequence_0_vs_2": {
+        "common_trials": 82,
+        "max_abs_rt_diff_s": 0.0,
+        "trials_with_different_rt": 0
+      },
+      "sequence_1_vs_2": {
+        "common_trials": 82,
+        "max_abs_rt_diff_s": 0.0,
+        "trials_with_different_rt": 0
+      }
+    },
+    "sessions_per_rt_sequence": {
+      "sequence_0": 50,
+      "sequence_1": 30,
+      "sequence_2": 4
+    }
+  },
+  "defect2_duplicate_participants": {
+    "feature": "raw_alpha, Pearson r per matched session/trial, averaged over 3 sessions",
+    "median_abs_r_all_pairs": 0.049075,
+    "n_pairs": 378,
+    "pair": [
+      "sub-17",
+      "sub-27"
+    ],
+    "pair_r": 0.997889,
+    "top3_pairs": [
+      {
+        "pair": [
+          "sub-17",
+          "sub-27"
+        ],
+        "r": 0.997889
+      },
+      {
+        "pair": [
+          "sub-05",
+          "sub-24"
+        ],
+        "r": 0.357006
+      },
+      {
+        "pair": [
+          "sub-05",
+          "sub-22"
+        ],
+        "r": 0.332491
+      }
+    ]
+  },
+  "environment": {
+    "data": "data/cog_bci_pvt_features.csv",
+    "numpy": "2.5.5",
+    "pandas": "3.1.1",
+    "python": "3.13.18",
+    "seed": 42,
+    "sklearn": "1.9.0"
+  },
+  "n_participants": 28,
+  "n_rows": 7018,
+  "n_sessions": 84
+}
