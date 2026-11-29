@@ -1,0 +1,133 @@
+{
+  "resourceType": "CodeSystem",
+  "id": "brainpause",
+  "url": "https://brainpause.example.org/fhir/CodeSystem/brainpause",
+  "version": "0.1.0",
+  "name": "BrainPauseCodes",
+  "title": "BrainPause local codes (provisional)",
+  "status": "draft",
+  "experimental": true,
+  "date": "2026-11-28",
+  "publisher": "BrainPause seminar team (PPGCA-Unisinos)",
+  "description": "Provisional local codes for the BrainPause wellness prototype (academic seminar). The canonical URL uses the reserved example.org domain and must be replaced before any use outside the seminar. Codes describe consumer wellness telemetry and model outputs; none of them denotes a diagnosis or a clinical finding.",
+  "caseSensitive": true,
+  "content": "complete",
+  "count": 23,
+  "concept": [
+    {
+      "code": "vigilance-window",
+      "display": "Frontal signal vigilance window",
+      "definition": "One 1 Hz processing window of the frontal single-channel signal, summarised by the BrainPause pipeline. Wellness telemetry; not a diagnostic test."
+    },
+    {
+      "code": "consumer-wellness-telemetry",
+      "display": "Consumer wellness telemetry",
+      "definition": "Category: telemetry from a consumer wellness headband, not collected under clinical supervision."
+    },
+    {
+      "code": "p-vigilance-drop",
+      "display": "Model probability of vigilance drop",
+      "definition": "Probability (0-1) of the 'vigilance drop' class output by the per-session model. Model output, not a measured physiological quantity."
+    },
+    {
+      "code": "alpha-theta-ratio",
+      "display": "Alpha to theta band power ratio",
+      "definition": "Ratio of alpha band power to theta band power for the window (dimensionless)."
+    },
+    {
+      "code": "quality-gate-status",
+      "display": "Signal quality gate status",
+      "definition": "Outcome of the signal quality gate for the window."
+    },
+    {
+      "code": "usable",
+      "display": "Usable",
+      "definition": "Quality gate value: the window passed all configured checks."
+    },
+    {
+      "code": "indeterminate",
+      "display": "Indeterminate",
+      "definition": "Quality gate value: the window failed at least one check; derived values are withheld."
+    },
+    {
+      "code": "model-vigilance-state",
+      "display": "Model vigilance state",
+      "definition": "Qualitative class output by the model for a usable window."
+    },
+    {
+      "code": "vigilant",
+      "display": "Vigilant",
+      "definition": "Model state value: vigilant."
+    },
+    {
+      "code": "vigilance-drop",
+      "display": "Vigilance drop",
+      "definition": "Model state value: vigilance drop (behavioural lapse risk), not a clinical finding."
+    },
+    {
+      "code": "calibrating",
+      "display": "Session calibration",
+      "definition": "Model state value: the window belongs to the per-session baseline; no probability is produced."
+    },
+    {
+      "code": "alert-triggered",
+      "display": "Pause suggestion dispatched",
+      "definition": "Whether the decision layer dispatched a pause suggestion for this window."
+    },
+    {
+      "code": "band-power-delta",
+      "display": "Delta band power (source units)",
+      "definition": "Delta band power as reported by the source, in source-specific arbitrary units."
+    },
+    {
+      "code": "band-power-theta",
+      "display": "Theta band power (source units)",
+      "definition": "Theta band power as reported by the source, in source-specific arbitrary units."
+    },
+    {
+      "code": "band-power-alpha",
+      "display": "Alpha band power (source units)",
+      "definition": "Alpha band power as reported by the source, in source-specific arbitrary units."
+    },
+    {
+      "code": "band-power-beta",
+      "display": "Beta band power (source units)",
+      "definition": "Beta band power as reported by the source, in source-specific arbitrary units."
+    },
+    {
+      "code": "relative-band-power-delta",
+      "display": "Delta frequency relative power on EEG",
+      "definition": "Delta band power divided by total band power (delta+theta+alpha+beta). Equivalent LOINC: 60850-5."
+    },
+    {
+      "code": "relative-band-power-theta",
+      "display": "Theta frequency relative power on EEG",
+      "definition": "Theta band power divided by total band power (delta+theta+alpha+beta). Equivalent LOINC: 60851-3."
+    },
+    {
+      "code": "relative-band-power-alpha",
+      "display": "Alpha frequency relative power on EEG",
+      "definition": "Alpha band power divided by total band power (delta+theta+alpha+beta). Equivalent LOINC: 60848-9."
+    },
+    {
+      "code": "relative-band-power-beta",
+      "display": "Beta frequency relative power on EEG",
+      "definition": "Beta band power divided by total band power (delta+theta+alpha+beta). Equivalent LOINC: 60849-7."
+    },
+    {
+      "code": "device-live",
+      "display": "Live acquisition from the headband",
+      "definition": "Provenance: acquired live from the headband during the session."
+    },
+    {
+      "code": "session-replay",
+      "display": "Replay of a recorded session",
+      "definition": "Provenance: replayed from a previously recorded session file (timestamps are replay time unless stated otherwise)."
+    },
+    {
+      "code": "simulated",
+      "display": "Synthetic signal generator",
+      "definition": "Provenance: produced by the synthetic signal generator; no person was recorded."
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-fhir.resources>=8.0.0
+fhir.resources==8.3.0  # code imports fhir.resources.R4B
 paho-mqtt>=2.0.0
 streamlit>=1.30.0
 pyyaml>=6.0.0
@@ -11,3 +11,5 @@ scikit-learn==1.9.0
 joblib>=1.3.0
 scipy>=1.11.0
 mne>=1.6.0
+pyserial>=3.5  # live headband (source.type: serial)
+amqtt==0.12.2  # in-process broker for tests/test_mqtt_integration.py

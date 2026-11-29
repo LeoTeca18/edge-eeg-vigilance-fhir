@@ -25,25 +25,35 @@ mqtt:
   keepalive: 60
 
 decision:
-  # Persistence requirement: minimum duration (in seconds) that vigilance-drop
-  # probability must remain continuously above probability_threshold before firing.
-  # Prevents reacting to momentary micro-sleeps or transient blinks (clinical safety).
+  # Persistence requirement: minimum duration (in seconds of signal time) that
+  # vigilance-drop probability must remain continuously above probability_threshold
+  # before a pause is suggested. Measured from window timestamps (streak span + one
+  # window step), not by counting windows, so it holds for 1 s and 8 s windows alike.
   persistence_n_seconds: 30
 
   # Binary decision boundary for classification: probability above this value
   # triggers the persistence evaluation counter.
-  # Selected from participant-wise COG-BCI validation with a minimum 40%
-  # precision guardrail. The persisted model artifact stores the same value.
-  probability_threshold: 0.537
+  # 0.581 = threshold stored in models/vigilance_model_heldout.joblib, chosen by
+  # nested leave-one-participant-out on the training participants only (minimum 40%
+  # precision guardrail). Model not validated: see docs/predictive-model-report.md.
+  probability_threshold: 0.581
 
   # Refractory period (lockout): minimum interval (in minutes) after an alert is emitted
   # during which new alerts are suppressed. Mitigates alarm fatigue by allowing
-  # interventions (e.g., driver rest stop or caffeine) time to take effect.
+  # interventions (e.g., a short study break) time to take effect.
   refractory_minutes: 20
 
   # Hard frequency cap: maximum number of alerts permitted within any rolling 60-minute window.
   # Acts as a safety ceiling against sensor drift or unstable thresholds.
   max_alerts_per_hour: 2
+
+  # Time span represented by one window, in seconds. The COG-BCI replay CSV has
+  # one row per 8 s pre-stimulus epoch, so persistence must count 8 s per row
+  # (otherwise 30 s is never reached at 1 Hz playback). Live sources: set to null
+  # and the engine infers the step from timestamps. The gateway applies this value
+  # only to the csv_features source; ThinkGear sources always infer the step.
+  window_step_seconds: 8.0
+  # max_gap_seconds: 24.0   # streak restarts after a gap above this (default 3 x step)
 
 simulator:
   # Cadence of synthetic EEG window emission (in seconds).
@@ -58,7 +68,44 @@ simulator:
 
   # Replay real alpha/theta PSD features exported by train_cog_bci_binary.ipynb.
   # Set to null to use synthetic mathematical waveform generation.
-  input_file: "data/cog_bci_pvt_features.csv"
+  input_file: "data/demo_replay_heldout.csv"
+
+source:
+  # Acquisition source (see docs/acquisition_sources.md):
+  #   csv_features -> replay of the COG-BCI feature CSV above (default, unchanged demo)
+  #   replay       -> BrainLink app export (1 Hz) re-packed as ThinkGear packets
+  #   synthetic    -> synthetic 512 Hz raw + artefacts with ground truth
+  #   serial       -> live headband on a serial / Bluetooth SPP port
+  # user_id / device_id are taken from the simulator: section.
+  # NOTE: the COG-BCI model is NOT applicable to the three ThinkGear sources
+  # (single frontal channel, ASIC units); their windows are recorded as
+  # indeterminate with reason "model not applicable".
+  type: csv_features
+  window_seconds: 2.0
+  fs_nominal_hz: 512
+  replay:
+    input_file: null
+    sample_interval_seconds: 1.0
+    speed: 1.0
+    loop: true
+    # Extra header aliases per field, e.g. {low_alpha: ["Low Alpha"], mid_gamma: ["Middle Gamma"]}
+    column_aliases: {}
+  synthetic:
+    seed: 7
+    speed: 1.0
+    eyes_open_s: 40.0
+    eyes_closed_s: 20.0
+    blink_rate_per_min: 15.0
+    emg_burst_rate_per_min: 2.0
+    contact_loss_rate_per_min: 0.5
+  serial:
+    # Monday: set the port and switch type to serial (or use --source serial --port ...).
+    port: null            # Linux /dev/rfcomm0 | macOS /dev/cu.BrainLink_Lite | Windows COM5
+    baudrate: 57600       # NeuroSky default; Macrotellect Python example uses 115200 (verify)
+    read_timeout_seconds: 0.2
+    stall_timeout_seconds: 5.0
+    backoff_initial_seconds: 1.0
+    backoff_max_seconds: 8.0
 
 quality:
   # Maximum acceptable electrode impedance / contact index (arbitrary 0-100 scale).
@@ -77,12 +124,34 @@ quality:
   # High values indicate muscle tension artifacts (jaw clenching, facial contraction).
   emg_power_max_threshold: 30.0
 
+  # What the gate does when a quality field was NOT measured by the source
+  # (absent column, null value, or the all-zero placeholder of a derived CSV):
+  #   pass_unverified -> window stays usable but is labelled "not_measured"
+  #   reject          -> window is INDETERMINATE when contact was not measured
+  unmeasured_policy: "pass_unverified"
+
+  # Raw-signal artifact detector (src/raw_quality.py, RawQualityConfig).
+  # Read by src.raw_quality.load_raw_quality_config; ignored by QualityConfig.
+  # Every default and its justification is documented in RawQualityConfig;
+  # only list here the values you want to override.  Validation (synthetic
+  # only, so far): docs/quality_filter_validation.md.
+  raw:
+    adc_min_counts: -2048          # ThinkGear Serial Stream Guide (ASIC range)
+    adc_max_counts: 2047
+    clip_frac_max: 0.01            # INFERENCE (medium)
+    poor_signal_nonzero_frac_max: 0.5   # INFERENCE (low); 200 = off head (Guide)
+    blink_rate_max_per_min: 30.0   # Bentivoglio et al. 1997: 17/min rest, 26/min talking
+    emg_rel_max: 0.30              # INFERENCE (low); replace by per-participant p95 of rest
+
 inference:
-  # Binary COG-BCI model trained with real PVT behavioural labels.
-  # This is a research/demo model: its participant-wise metrics must be reviewed
-  # before any clinical or safety-sensitive use.
+  # Binary COG-BCI Random Forest. MODEL NOT VALIDATED: the training label is
+  # duplicated across all sessions (see docs/predictive-model-report.md).
+  # The held-out artifact was trained WITHOUT sub-03 and sub-23; pair it with
+  # simulator.input_file = "data/demo_replay_heldout.csv" so the demo is
+  # out-of-sample. models/vigilance_model.joblib (all participants) is kept
+  # only for comparison: on any COG-BCI replay it is in-sample.
   enabled: true
-  model_path: "models/vigilance_model.joblib"
+  model_path: "models/vigilance_model_heldout.joblib"
 
 privacy:
   # LGPD Data Governance (Lei Federal nº 13.709/2018)
@@ -92,6 +161,7 @@ privacy:
   # Storage limitation on edge gateway: days to keep published records in SQLite (Art. 16)
   retention_days: 7
 
-  # Declared legal basis for processing sensitive health telemetry (Art. 11, II, c)
-  legal_basis: "Art. 11, II, c (Health Research / Academic Study)"
+  # Declared legal basis: specific, highlighted written consent of each volunteer (LGPD Art. 11, I).
+  # See docs/lgpd_compliance.md for the analysis.
+  legal_basis: "LGPD Art. 11, I (specific and highlighted written consent)"
 

@@ -1,0 +1,75 @@
+# ==============================================================================
+# DECISION-LAYER DEMONSTRATION — SIMULATED PROBABILITY, NO MODEL
+# ==============================================================================
+# Purpose: show the alarm-fatigue logic (30 s persistence, 20 min refractory,
+# 2 alerts/h) firing a pause suggestion. P(drop) comes from the scripted
+# generator in src/simulator.py (sinusoidal drift + noise + injected episodes),
+# NOT from EEG and NOT from the vigilance model, which is not validated
+# (docs/predictive-model-report.md). Every Observation is tagged "simulated"
+# and carries the HTEST security label; the dashboard shows the purple
+# SIMULATED SIGNAL band.
+# Run: python src/gateway_main.py --config config/demo_decision_layer.yaml
+# ==============================================================================
+mqtt:
+  broker_host: localhost
+  broker_port: 1883
+  topic_template: study/{user_id}/eeg/observation
+  client_id: edge-gateway-01
+  keepalive: 60
+decision:
+  persistence_n_seconds: 30
+  probability_threshold: 0.581
+  refractory_minutes: 20
+  max_alerts_per_hour: 2
+  window_step_seconds: 8.0
+simulator:
+  stream_interval_seconds: 1.0
+  user_id: user-01
+  device_id: tgam-headband-01
+  input_file: null
+  random_seed: 7
+source:
+  type: csv_features
+  window_seconds: 2.0
+  fs_nominal_hz: 512
+  replay:
+    input_file: null
+    sample_interval_seconds: 1.0
+    speed: 1.0
+    loop: true
+    column_aliases: {}
+  synthetic:
+    seed: 7
+    speed: 1.0
+    eyes_open_s: 40.0
+    eyes_closed_s: 20.0
+    blink_rate_per_min: 15.0
+    emg_burst_rate_per_min: 2.0
+    contact_loss_rate_per_min: 0.5
+  serial:
+    port: null
+    baudrate: 57600
+    read_timeout_seconds: 0.2
+    stall_timeout_seconds: 5.0
+    backoff_initial_seconds: 1.0
+    backoff_max_seconds: 8.0
+quality:
+  contact_quality_max_threshold: 50.0
+  imu_motion_max_threshold: 1.5
+  blink_count_max_threshold: 3
+  emg_power_max_threshold: 30.0
+  unmeasured_policy: pass_unverified
+  raw:
+    adc_min_counts: -2048
+    adc_max_counts: 2047
+    clip_frac_max: 0.01
+    poor_signal_nonzero_frac_max: 0.5
+    blink_rate_max_per_min: 30.0
+    emg_rel_max: 0.3
+inference:
+  enabled: false
+  model_path: models/vigilance_model_heldout.joblib
+privacy:
+  enforce_pseudonymization: true
+  retention_days: 7
+  legal_basis: LGPD Art. 11, I (specific and highlighted written consent)

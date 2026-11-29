@@ -51,3 +51,22 @@ def test_predictor_rejects_legacy_three_class_model(monkeypatch, tmp_path):
 
     with pytest.raises(ValueError, match="classes 0 \\(vigilant\\) and 1 \\(vigilance drop\\)"):
         VigilancePredictor(str(model_file))
+
+
+def test_predictor_exposes_artifact_metadata_without_the_model(monkeypatch, tmp_path):
+    """Provenance entries (e.g. held-out participants) are readable; the model is not duplicated."""
+    model_file = Path(tmp_path) / "vigilance_model.joblib"
+    model_file.touch()
+    artifact = {
+        "model": FakeVigilanceModel(),
+        "decision_threshold": 0.6,
+        "baseline_windows": 0,
+        "heldout_participants": ["sub-02", "sub-11"],
+    }
+    monkeypatch.setattr("src.predictor.joblib.load", lambda _: artifact)
+
+    predictor = VigilancePredictor(str(model_file))
+
+    assert predictor.decision_threshold == 0.6
+    assert predictor.metadata["heldout_participants"] == ["sub-02", "sub-11"]
+    assert "model" not in predictor.metadata

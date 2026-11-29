@@ -1,0 +1,156 @@
+{
+  "resourceType": "Observation",
+  "id": "obs-P02-w12",
+  "meta": {
+    "security": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/v3-Confidentiality",
+        "code": "R",
+        "display": "Restricted"
+      }
+    ],
+    "tag": [
+      {
+        "system": "https://brainpause.example.org/fhir/CodeSystem/brainpause",
+        "code": "session-replay",
+        "display": "Replay of a recorded session"
+      }
+    ]
+  },
+  "status": "preliminary",
+  "category": [
+    {
+      "coding": [
+        {
+          "system": "http://terminology.hl7.org/CodeSystem/observation-category",
+          "code": "activity",
+          "display": "Activity"
+        }
+      ]
+    },
+    {
+      "coding": [
+        {
+          "system": "https://brainpause.example.org/fhir/CodeSystem/brainpause",
+          "code": "consumer-wellness-telemetry",
+          "display": "Consumer wellness telemetry"
+        }
+      ]
+    }
+  ],
+  "code": {
+    "coding": [
+      {
+        "system": "https://brainpause.example.org/fhir/CodeSystem/brainpause",
+        "code": "vigilance-window",
+        "display": "Frontal signal vigilance window"
+      }
+    ]
+  },
+  "subject": {
+    "reference": "Patient/P02"
+  },
+  "effectiveDateTime": "2026-11-30T21:10:00Z",
+  "method": {
+    "coding": [
+      {
+        "system": "https://brainpause.example.org/fhir/CodeSystem/brainpause",
+        "code": "session-replay",
+        "display": "Replay of a recorded session"
+      }
+    ]
+  },
+  "device": {
+    "reference": "Device/replay-export1hz"
+  },
+  "component": [
+    {
+      "code": {
+        "coding": [
+          {
+            "system": "https://brainpause.example.org/fhir/CodeSystem/brainpause",
+            "code": "p-vigilance-drop",
+            "display": "Model probability of vigilance drop"
+          }
+        ]
+      },
+      "valueQuantity": {
+        "value": 0.18,
+        "unit": "1",
+        "system": "http://unitsofmeasure.org",
+        "code": "1"
+      }
+    },
+    {
+      "code": {
+        "coding": [
+          {
+            "system": "https://brainpause.example.org/fhir/CodeSystem/brainpause",
+            "code": "alpha-theta-ratio",
+            "display": "Alpha to theta band power ratio"
+          }
+        ]
+      },
+      "valueQuantity": {
+        "value": 1.4,
+        "unit": "1",
+        "system": "http://unitsofmeasure.org",
+        "code": "1"
+      }
+    },
+    {
+      "code": {
+        "coding": [
+          {
+            "system": "https://brainpause.example.org/fhir/CodeSystem/brainpause",
+            "code": "quality-gate-status",
+            "display": "Signal quality gate status"
+          }
+        ]
+      },
+      "dataAbsentReason": {
+        "coding": [
+          {
+            "system": "http://terminology.hl7.org/CodeSystem/data-absent-reason",
+            "code": "not-performed",
+            "display": "Not Performed"
+          }
+        ],
+        "text": "Signal quality not reported by the source (e.g. export without POOR_SIGNAL)"
+      }
+    },
+    {
+      "code": {
+        "coding": [
+          {
+            "system": "https://brainpause.example.org/fhir/CodeSystem/brainpause",
+            "code": "model-vigilance-state",
+            "display": "Model vigilance state"
+          }
+        ]
+      },
+      "valueCodeableConcept": {
+        "coding": [
+          {
+            "system": "https://brainpause.example.org/fhir/CodeSystem/brainpause",
+            "code": "vigilant",
+            "display": "Vigilant"
+          }
+        ],
+        "text": "Vigilant"
+      }
+    },
+    {
+      "code": {
+        "coding": [
+          {
+            "system": "https://brainpause.example.org/fhir/CodeSystem/brainpause",
+            "code": "alert-triggered",
+            "display": "Pause suggestion dispatched"
+          }
+        ]
+      },
+      "valueBoolean": false
+    }
+  ]
+}

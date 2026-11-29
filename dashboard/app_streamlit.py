@@ -1,26 +1,20 @@
-"""Presentation Layer — Real-Time Ethical Streamlit Dashboard.
+"""Presentation Layer — BrainPause wellness dashboard (Streamlit).
 
-WHY THIS MODULE EXISTS
-----------------------
-Clinical and occupational monitoring of cognitive vigilance requires a human-facing
-interface that respects human factors, cognitive ergonomics, and ethics:
-
-ETHICAL UI & HUMAN FACTORS DIRECTIVES
--------------------------------------
-    1. **Strict Suppression of Absolute Scores**: Displaying continuous decimal
-       probabilities (e.g., P(drop) = 0.85) induces user anxiety, distraction, and
-       dangerous "score-watching" compensation. All metrics and charts are strictly
-       quantized into calm, qualitative clinical states (Nominal, Low Vigilance,
-       Signal Artifact).
-    2. **Minimalist, Non-Alarmist Intervention**: Displays exclusively the minimalist
-       prompt "Consider a pause." without sirens, aggressive warnings, or clinical panic.
-    3. **Silent by Default**: Zero audio cues or intrusive sounds.
-    4. **Dynamic Greyed-Out Mode**: When signal quality is degraded (IND status due
-       to poor electrode contact or head movement), the interface automatically dims
-       and desaturates to indicate that telemetry is untrusted and sensor adjustment
-       is required.
-    5. **Asynchronous MQTT Telemetry**: Ingests FHIR R4 Observations in background
-       threads via Paho-MQTT, maintaining high UI responsiveness.
+DISPLAY RULES
+-------------
+    1. **Data origin is always visible**: a fixed band at the top states
+       LIVE DEVICE / REPLAY OF RECORDED SESSION / SIMULATED SIGNAL, read from
+       the received message (``meta.tag``) or, as a fallback, from the gateway
+       config — see ``dashboard/view_model.py`` for the contract.
+    2. **Model disclaimer**: the band also states that the model is not
+       validated and that this is a research prototype.
+    3. **Signal quality is honest**: the chip shows "not measured" when the
+       source does not report contact/motion quality.
+    4. **No absolute scores on screen**: probabilities only drive the
+       qualitative state (Steady / Lower vigilance / No reliable signal).
+    5. **Calm prompt**: a dismissible "Pause suggested" card, no sound.
+    6. **Wellness wording**: session, signal, pause suggestion.  No
+       diagnostic or clinical-alert language.
 """
 
 import json
@@ -39,9 +33,20 @@ import streamlit as st
 # Ensure project root is in sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from src.config_loader import load_config
+import yaml
 
-logger = logging.getLogger("EthicalDashboard")
+from src.config_loader import load_config
+from dashboard.view_model import (
+    MODEL_DISCLAIMER,
+    inspector_view,
+    parse_fhir_observation as _parse_observation,
+    resolve_origin,
+    signal_quality_indicator,
+)
+
+logger = logging.getLogger("BrainPauseDashboard")
+
+_CONFIG_PATH = Path(__file__).resolve().parent.parent / "config" / "config.yaml"
 
 
 class _MqttSharedState:
@@ -59,82 +64,62 @@ def _get_shared_state() -> _MqttSharedState:
     return _MqttSharedState()
 
 
-def parse_fhir_observation(payload_str: str) -> Dict[str, Any]:
-    """Parses incoming FHIR R4 Observation JSON payloads into qualitative states.
+def parse_fhir_observation(payload_str: str, drop_threshold: float = 0.70) -> Dict[str, Any]:
+    """Backward-compatible wrapper; logic lives in ``dashboard.view_model``."""
+    return _parse_observation(payload_str, drop_threshold=drop_threshold)
 
-    Upholds ethical privacy by extracting qualitative vigilance states while
-    suppressing absolute floating-point probability values.
-    """
+
+def _load_raw_config() -> Dict[str, Any]:
+    """Raw YAML (keeps sections the typed config does not model, e.g. ``source:``)."""
     try:
-        data = json.loads(payload_str)
-        effective_time = data.get("effectiveDateTime", datetime.now(timezone.utc).isoformat())
-        subject = data.get("subject", {}).get("reference", "Patient/unknown").replace("Patient/", "")
-
-        components = data.get("component", [])
-        is_usable = True
-        quality_code = "usable"
-        alert_triggered = False
-        p_drop_val: Optional[float] = None
-        model_state: Optional[str] = None
-
-        for comp in components:
-            coding_list = comp.get("code", {}).get("coding", [])
-            for c in coding_list:
-                code_name = c.get("code")
-                if code_name == "quality-gate-status":
-                    # Check for canonical 'IND' in CodeableConcept or fallback to text/string
-                    val_cc = comp.get("valueCodeableConcept", {}).get("coding", [{}])[0].get("code")
-                    val_text = comp.get("valueCodeableConcept", {}).get("text")
-                    val_str = comp.get("valueString")
-                    quality_code = val_cc or val_text or val_str or "usable"
-                    if str(quality_code).upper() in ["IND", "INDETERMINATE"]:
-                        is_usable = False
-                    if "dataAbsentReason" in comp:
-                        is_usable = False
-
-                elif code_name == "alert-triggered":
-                    alert_triggered = bool(comp.get("valueBoolean", False))
-
-                elif code_name == "p-vigilance-drop":
-                    val_qty = comp.get("valueQuantity", {}).get("value")
-                    if val_qty is not None:
-                        p_drop_val = float(val_qty)
-                    if "dataAbsentReason" in comp:
-                        is_usable = False
-
-                elif code_name == "model-vigilance-state":
-                    model_state = comp.get("valueCodeableConcept", {}).get("coding", [{}])[0].get("code")
-
-        # Prefer the explicit binary trained-model class. Older messages
-        # without it retain the probability-based fallback.
-        model_state_labels = {
-            "vigilant": "Vigilant",
-            "vigilance-drop": "Vigilance Drop",
-        }
-        if not is_usable:
-            state = "Signal Artifact"
-        elif alert_triggered or (p_drop_val is not None and p_drop_val >= 0.70):
-            state = "Vigilance Drop"
-        elif model_state in model_state_labels:
-            state = model_state_labels[model_state]
-        else:
-            state = "Vigilant"
-
-        return {
-            "timestamp": effective_time,
-            "user_id": subject,
-            "quality_status": "IND" if not is_usable else "USABLE",
-            "is_usable": is_usable,
-            "vigilance_state": state,
-            "alert_triggered": alert_triggered,
-        }
-    except Exception as e:
-        logger.error(f"Error parsing FHIR observation payload: {e}")
+        with open(_CONFIG_PATH, "r", encoding="utf-8") as f:
+            return yaml.safe_load(f) or {}
+    except Exception:
         return {}
 
 
+def _render_origin_band(origin: Dict[str, Any]) -> None:
+    """Fixed, full-width band stating data origin and model status."""
+    st.markdown(
+        f"""
+        <style>
+        header[data-testid="stHeader"] {{ display: none; }}
+        .block-container {{ padding-top: 5.2rem; }}
+        .bp-origin-band {{
+            position: fixed; top: 0; left: 0; right: 0; z-index: 1000001;
+            background: {origin["bg"]}; color: {origin["fg"]};
+            padding: 0.45rem 1rem; text-align: center;
+            font-family: system-ui, sans-serif; line-height: 1.25;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+        }}
+        .bp-origin-band .bp-origin {{ font-size: 1.15rem; font-weight: 800; letter-spacing: 0.06em; }}
+        .bp-origin-band .bp-sub {{ font-size: 0.8rem; opacity: 0.95; }}
+        </style>
+        <div class="bp-origin-band" role="status" aria-live="polite" data-origin="{origin["code"]}">
+          <div class="bp-origin">{origin["label"]}</div>
+          <div class="bp-sub">{MODEL_DISCLAIMER} · origin {origin["source"]}</div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def _render_quality_chip(chip: Dict[str, str]) -> None:
+    st.markdown(
+        f"""
+        <div data-testid="bp-quality" data-level="{chip["level"]}"
+             style="display:inline-block;padding:0.35rem 0.8rem;border-radius:999px;
+                    background:{chip["colour"]};color:#fff;font-weight:600;">
+          {chip["label"]}
+        </div>
+        <div style="font-size:0.8rem;opacity:0.8;margin-top:0.25rem;">{chip["detail"]}</div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
 @st.cache_resource
-def _start_mqtt_client(broker_host: str, broker_port: int, topic: str):
+def _start_mqtt_client(broker_host: str, broker_port: int, topic: str, drop_threshold: float = 0.70):
     """Starts the cached MQTT subscriber background loop."""
     import socket
     import paho.mqtt.client as mqtt
@@ -159,7 +144,7 @@ def _start_mqtt_client(broker_host: str, broker_port: int, topic: str):
     def on_message(client, userdata, msg):
         try:
             payload = msg.payload.decode("utf-8")
-            parsed = parse_fhir_observation(payload)
+            parsed = parse_fhir_observation(payload, drop_threshold=drop_threshold)
             if parsed:
                 shared.message_queue.put(parsed)
         except Exception as e:
@@ -169,10 +154,10 @@ def _start_mqtt_client(broker_host: str, broker_port: int, topic: str):
         try:
             client = mqtt.Client(
                 callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
-                client_id="streamlit-ethical-dashboard",
+                client_id="brainpause-dashboard",
             )
         except (AttributeError, ValueError):
-            client = mqtt.Client(client_id="streamlit-ethical-dashboard")
+            client = mqtt.Client(client_id="brainpause-dashboard")
 
         client.on_connect = on_connect
         client.on_disconnect = on_disconnect
@@ -184,33 +169,40 @@ def _start_mqtt_client(broker_host: str, broker_port: int, topic: str):
         logger.warning(f"Could not initialize MQTT subscriber ({target_host}:{broker_port}): {e}")
 
 
+# The model is not validated: the dashboard reports what the model flagged,
+# not a state of the person.
+DISPLAY_LABELS = {"Lower vigilance": "Model flag: higher P(drop)", "Steady": "No model flag"}
+
+
 def main():
     """Main dashboard entry point."""
     st.set_page_config(
-        page_title="Vigilance Rhythm Monitor",
-        page_icon="🧠",
+        page_title="BrainPause — session view",
+        page_icon="⏸",
         layout="wide",
         initial_sidebar_state="collapsed",
     )
 
-    config = load_config()
+    config = load_config(str(_CONFIG_PATH))
+    raw_config = _load_raw_config()
     shared = _get_shared_state()
+    drop_threshold = float(config.decision.probability_threshold)
 
-    # Sidebar: Minimalist Connectivity Settings
-    st.sidebar.title("⚙️ Telemetry Settings")
+    # Sidebar: connectivity settings
+    st.sidebar.title("Connection settings")
     broker_host = st.sidebar.text_input("Broker Host", config.mqtt.broker_host)
     broker_port = st.sidebar.number_input("Broker Port", value=config.mqtt.broker_port)
     topic_sub = st.sidebar.text_input("Topic Pattern", "study/+/eeg/observation")
     auto_refresh = st.sidebar.checkbox("Live Update (1s cadence)", value=True)
 
-    _start_mqtt_client(broker_host, int(broker_port), topic_sub)
+    _start_mqtt_client(broker_host, int(broker_port), topic_sub, drop_threshold)
 
     if "observations" not in st.session_state:
         st.session_state["observations"] = []
     if "pause_prompt_active" not in st.session_state:
         st.session_state["pause_prompt_active"] = False
 
-    # Drain message queue into session state
+    # Drain message queue into session state (bounded to the last hour at 1 Hz)
     while not shared.message_queue.empty():
         try:
             item = shared.message_queue.get_nowait()
@@ -219,161 +211,121 @@ def main():
                 st.session_state["pause_prompt_active"] = True
         except queue.Empty:
             break
+    st.session_state["observations"] = st.session_state["observations"][-3600:]
 
     obs_list = st.session_state["observations"]
     latest = obs_list[-1] if obs_list else None
     signal_usable = latest.get("is_usable", True) if latest else True
 
-    # -------------------------------------------------------------------------
-    # Ethical UI Requirement: Dynamic Greyed-Out Mode for Poor Signal Quality
-    # -------------------------------------------------------------------------
-    if not signal_usable:
-        st.markdown(
-            """
-            <style>
-            .stApp {
-                filter: grayscale(85%);
-                opacity: 0.70;
-                transition: all 0.4s ease-in-out;
-            }
-            .stMetric {
-                opacity: 0.6;
-            }
-            </style>
-            """,
-            unsafe_allow_html=True,
-        )
+    # Fixed origin band + model disclaimer (always rendered, even before data)
+    _render_origin_band(resolve_origin(latest, raw_config))
 
-    # -------------------------------------------------------------------------
-    # Header & Status Indicators
-    # -------------------------------------------------------------------------
+    # Dim charts and metrics (not the band) when the last window is unusable
+    # Always emit this element (empty style when usable): a conditional element
+    # here shifts every later element and the 1 s rerun leaves stale copies.
+    dim_css = (
+        """
+        <style>
+        [data-testid="stMetric"], [data-testid="stPlotlyChart"] {
+            filter: grayscale(85%); opacity: 0.6; transition: all 0.4s ease-in-out;
+        }
+        </style>
+        """
+        if not signal_usable
+        else "<style></style>"
+    )
+    st.markdown(dim_css, unsafe_allow_html=True)
+
+    # Header & status indicators
     col_title, col_conn = st.columns([3, 1])
     with col_title:
-        st.title("🧠 Cognitive Vigilance Assistant")
-        st.caption("Edge-First IoHT Architecture | Calm Technology & Privacy-Compliant Monitoring")
+        st.title("BrainPause")
+        st.caption("Study-session focus companion · edge processing · wellness prototype")
+        _render_quality_chip(signal_quality_indicator(latest))
 
     with col_conn:
-        conn_badge = "🟢 Connected" if shared.is_connected else "🟡 Offline / Simulating"
+        conn_badge = "🟢 Broker connected" if shared.is_connected else "🟡 Broker not connected"
         st.subheader(conn_badge)
-        if latest and not signal_usable:
-            st.warning("⚠️ Sensor contact low. Please adjust headband.", icon="📡")
+        # Warn only for a real signal problem, not for "no pause model for this source".
+        signal_problem = bool(latest) and (
+            latest.get("signal_problem") or (not signal_usable and latest.get("model_applicable") is not False)
+        )
+        warn_slot = st.empty()  # always present: keeps the element tree stable across reruns
+        if signal_problem:
+            warn_slot.warning("Signal unreliable for this window. Please adjust the headband.", icon="📡")
 
     st.markdown("---")
 
-    # -------------------------------------------------------------------------
-    # Ethical UI Requirement: Minimalist Prompt "Consider a pause"
-    # Silent by default, strictly minimalist, dismissible without panic.
-    # -------------------------------------------------------------------------
-    if st.session_state.get("pause_prompt_active"):
+    # Calm, dismissible pause suggestion (silent). The slot is created on every
+    # run so the element tree keeps the same shape whether or not the prompt is
+    # shown; otherwise the auto-refresh loop leaves a stale copy of the metrics.
+    prompt_slot = st.container()
+    with prompt_slot:
         col_p_text, col_p_btn = st.columns([4, 1])
-        with col_p_text:
-            st.info("💡 **Consider a pause.**", icon="☕")
-        with col_p_btn:
-            if st.button("Acknowledge", help="Dismiss prompt and reset notification"):
+        text_slot, btn_slot = col_p_text.empty(), col_p_btn.empty()
+        if st.session_state.get("pause_prompt_active"):
+            text_slot.info("**Pause suggested.** A short break may help you come back focused.", icon="☕")
+            if btn_slot.button("Got it", help="Dismiss the pause suggestion"):
                 st.session_state["pause_prompt_active"] = False
                 st.rerun()
 
-    # -------------------------------------------------------------------------
-    # Qualitative Session Metrics (Strictly NO absolute probability scores)
-    # -------------------------------------------------------------------------
+    # Qualitative session metrics (no absolute probability scores)
     m1, m2, m3, m4 = st.columns(4)
     total_count = len(obs_list)
     usable_count = sum(1 for o in obs_list if o.get("is_usable"))
     usable_pct = (usable_count / max(total_count, 1)) * 100.0
     alerts_count = sum(1 for o in obs_list if o.get("alert_triggered"))
-    current_state = latest["vigilance_state"] if latest else "Standby"
+    current_state = latest["vigilance_state"] if latest else "Waiting"
 
-    m1.metric("Monitored Epochs", f"{total_count}")
-    m2.metric("Signal Reliability", f"{usable_pct:.0f}%")
-    m3.metric("Current State", current_state)
-    m4.metric("Pauses Recommended", f"{alerts_count}")
+    m1.metric("Windows in session", f"{total_count}")
+    m2.metric("Windows used", f"{usable_pct:.0f}%")
+    m3.metric("Model output", DISPLAY_LABELS.get(current_state, current_state))
+    m4.metric("Pauses suggested", f"{alerts_count}")
 
     st.markdown("---")
 
-    # -------------------------------------------------------------------------
-    # Qualitative binary vigilance timeline (Vigilant, Drop, Signal Artifact)
-    # -------------------------------------------------------------------------
-    st.subheader("📈 Session Vigilance Rhythm")
+    st.subheader("Session timeline")
 
     if obs_list:
-        df = pd.DataFrame(obs_list)
-        df["epoch_idx"] = range(1, len(df) + 1)
-
-        def map_qualitative_level(row):
-            if not row["is_usable"]:
-                return 0  # Signal Artifact / IND
-            return {
-                "Vigilant": 1,
-                "Vigilance Drop": 2,
-            }.get(row["vigilance_state"], 1)
-
-        df["level"] = df.apply(map_qualitative_level, axis=1)
+        df = pd.DataFrame([{k: v for k, v in o.items() if k != "raw"} for o in obs_list])
+        df["window_idx"] = range(1, len(df) + 1)
+        levels = {"No reliable signal": 0, "Signal received (no pause model)": 0.5, "Calibrating": 0.75, "Steady": 1, "Lower vigilance": 2}
+        df["level"] = df["vigilance_state"].map(levels).fillna(1)
 
         fig = go.Figure()
-
-        # Trace 1: Vigilant epochs (Calm Green)
-        df_vigilant = df[df["level"] == 1]
-        if not df_vigilant.empty:
-            fig.add_trace(
-                go.Scatter(
-                    x=df_vigilant["epoch_idx"],
-                    y=[1] * len(df_vigilant),
-                    mode="markers",
-                    name="Vigilant",
-                    marker=dict(size=7, color="#2b8a3e"),
-                    hovertemplate="Epoch #%{x}<br>Status: Vigilant<extra></extra>",
+        traces = (
+            (1, DISPLAY_LABELS["Steady"], dict(size=7, color="#2b8a3e")),
+            (2, DISPLAY_LABELS["Lower vigilance"], dict(size=8, color="#d9480f")),
+            (0, "No reliable signal", dict(size=8, color="#868e96", symbol="x", opacity=0.7)),
+            (0.5, "Signal received (no pause model)", dict(size=7, color="#546e7a", symbol="circle-open")),
+            (0.75, "Calibrating", dict(size=7, color="#74c0fc", symbol="diamond-open")),
+        )
+        for level, name, marker in traces:
+            part = df[df["level"] == level]
+            if not part.empty:
+                fig.add_trace(
+                    go.Scatter(
+                        x=part["window_idx"], y=[level] * len(part), mode="markers", name=name,
+                        marker=marker, hovertemplate=f"Window #%{{x}}<br>{name}<extra></extra>",
+                    )
                 )
-            )
-
-        # Trace 2: Vigilance-drop epochs (Amber)
-        df_drop = df[df["level"] == 2]
-        if not df_drop.empty:
-            fig.add_trace(
-                go.Scatter(
-                    x=df_drop["epoch_idx"],
-                    y=[2] * len(df_drop),
-                    mode="markers",
-                    name="Vigilance Drop",
-                    marker=dict(size=8, color="#d9480f"),
-                    hovertemplate="Epoch #%{x}<br>Status: Vigilance Drop<extra></extra>",
-                )
-            )
-
-        # Trace 3: Indeterminate / Signal Artifact epochs (Muted Gray 'X')
-        df_ind = df[df["level"] == 0]
-        if not df_ind.empty:
-            fig.add_trace(
-                go.Scatter(
-                    x=df_ind["epoch_idx"],
-                    y=[0] * len(df_ind),
-                    mode="markers",
-                    name="Signal Artifact (IND)",
-                    marker=dict(size=8, color="#868e96", symbol="x", opacity=0.7),
-                    hovertemplate="Epoch #%{x}<br>Status: Signal Artifact (IND)<extra></extra>",
-                )
-            )
-
         fig.update_layout(
-            yaxis=dict(
-                tickvals=[0, 1, 2],
-                ticktext=["Signal Artifact", "Vigilant", "Vigilance Drop"],
-                range=[-0.5, 2.5],
-            ),
-            xaxis_title="Epoch Sequence (1s window)",
+            yaxis=dict(tickvals=[0, 0.5, 0.75, 1, 2],
+                       ticktext=["No reliable signal", "No pause model", "Calibrating", DISPLAY_LABELS["Steady"], DISPLAY_LABELS["Lower vigilance"]],
+                       range=[-0.5, 2.5]),
+            xaxis_title="Window sequence",
             template="plotly_dark",
             height=340,
             margin=dict(l=20, r=20, t=20, b=20),
             legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="right", x=1),
         )
-
         st.plotly_chart(fig, use_container_width=True)
 
-        with st.expander("🔍 Clinical Interoperability Inspector (FHIR R4 JSON)"):
-            st.json(obs_list[-1])
+        with st.expander("Interoperability inspector (last FHIR R4 Observation JSON)"):
+            st.json(inspector_view(obs_list[-1].get("raw", {})))
     else:
-        st.info("Awaiting telemetry stream from edge gateway...")
+        st.info("Waiting for the session stream from the edge gateway...")
 
-    # Real-time update tick
     if auto_refresh:
         time.sleep(1.0)
         st.rerun()

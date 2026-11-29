@@ -99,3 +99,7 @@ Desktop.ini
 # Application log output generated at runtime.
 *.log
 logs/
+
+# Derived public COG-BCI data (CC BY 4.0) that the demo and the analysis need
+!data/demo_replay_heldout.csv
+!analysis/results/*.csv

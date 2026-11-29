@@ -1,0 +1,18 @@
+{
+  "resourceType": "Patient",
+  "id": "P01",
+  "meta": {
+    "security": [
+      {
+        "system": "http://terminology.hl7.org/CodeSystem/v3-Confidentiality",
+        "code": "R",
+        "display": "Restricted"
+      }
+    ]
+  },
+  "text": {
+    "status": "generated",
+    "div": "<div xmlns=\"http://www.w3.org/1999/xhtml\">Technical FHIR subject for the pseudonymised volunteer P01 of an academic wellness prototype. Not a clinical patient record; carries no name, contact or identifier.</div>"
+  },
+  "active": true
+}

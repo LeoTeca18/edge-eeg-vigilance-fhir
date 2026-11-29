@@ -15,6 +15,13 @@ import pytest
 from src.local_store import LocalFhirStore
 
 
+_INSERT_RAW = (
+    "INSERT INTO observations "
+    "(run_id, id, subject_id, timestamp, fhir_json, mqtt_published, created_at) "
+    "VALUES ('run-test', {}, 'u1', ?, '{{}}', {}, ?)"
+)
+
+
 @pytest.fixture
 def temp_store():
     """Creates a LocalFhirStore backed by a temporary SQLite file.
@@ -131,17 +138,17 @@ def test_lgpd_purge_old_published_observations(temp_store):
 
     # Old published record (should be purged)
     temp_store.conn.execute(
-        "INSERT INTO observations VALUES ('old-pub', 'u1', ?, '{}', 1, ?)",
+        _INSERT_RAW.format("'old-pub'", 1),
         (old_date, old_date),
     )
     # Old UNPUBLISHED record (should NOT be purged, zero data loss guarantee)
     temp_store.conn.execute(
-        "INSERT INTO observations VALUES ('old-unpub', 'u1', ?, '{}', 0, ?)",
+        _INSERT_RAW.format("'old-unpub'", 0),
         (old_date, old_date),
     )
     # Recent published record (should NOT be purged, within retention)
     temp_store.conn.execute(
-        "INSERT INTO observations VALUES ('rec-pub', 'u1', ?, '{}', 1, ?)",
+        _INSERT_RAW.format("'rec-pub'", 1),
         (recent_date, recent_date),
     )
     temp_store.conn.commit()
@@ -157,3 +164,94 @@ def test_lgpd_purge_old_published_observations(temp_store):
     ids = [row[0] for row in cursor.fetchall()]
     assert ids == ["old-unpub", "rec-pub"]
 
+
+
+# ---------------------------------------------------------------------------
+# Per-run accumulation (a new gateway execution must not erase the previous one)
+# ---------------------------------------------------------------------------
+
+import sqlite3
+from datetime import datetime, timedelta, timezone
+
+
+def _run(db_path, run_id, n=3, published=True):
+    store = LocalFhirStore(db_path=db_path, run_id=run_id)
+    store.save_observation("device-tgam-headband-01", "user-01", "2026-11-30T21:00:00Z", '{"resourceType":"Device"}', False)
+    for i in range(n):
+        store.save_observation(f"obs-user-01-w{i}", "user-01", f"2026-11-30T21:00:0{i}Z", f'{{"run":"{run_id}","w":{i}}}', False)
+        if published:
+            store.mark_as_published(f"obs-user-01-w{i}")
+    return store
+
+
+def test_second_run_does_not_overwrite_first(tmp_path):
+    db = str(tmp_path / "obs.db")
+    s1 = _run(db, "run-A"); s1.close()
+    s2 = _run(db, "run-B")
+    assert s2.count_all() == 8          # 2 runs x (1 device + 3 observations)
+    assert s2.count_run("run-A") == 4
+    assert s2.count_run() == 4
+    payloads = [r[0] for r in s2.conn.execute(
+        "SELECT fhir_json FROM observations WHERE id = 'obs-user-01-w0' ORDER BY run_id")]
+    assert payloads == ['{"run":"run-A","w":0}', '{"run":"run-B","w":0}']
+    runs = [r[0] for r in s2.list_runs()]
+    assert runs == ["run-A", "run-B"]
+    s2.close()
+
+
+def test_default_run_ids_are_unique(tmp_path):
+    db = str(tmp_path / "obs.db")
+    a = LocalFhirStore(db_path=db)
+    b = LocalFhirStore(db_path=db)
+    assert a.run_id != b.run_id and a.run_id.startswith("run-")
+    a.save_observation("obs-x-w0", "x", "t", "{}")
+    b.save_observation("obs-x-w0", "x", "t", "{}")
+    assert b.count_all() == 2
+    a.close(); b.close()
+
+
+def test_mark_as_published_is_scoped_to_run(tmp_path):
+    db = str(tmp_path / "obs.db")
+    s1 = _run(db, "run-A", published=False); s1.close()
+    s2 = _run(db, "run-B", published=False)
+    s2.mark_as_published("obs-user-01-w0")
+    rows = dict(s2.conn.execute(
+        "SELECT run_id, mqtt_published FROM observations WHERE id = 'obs-user-01-w0'").fetchall())
+    assert rows == {"run-A": 0, "run-B": 1}
+    s2.mark_as_published("obs-user-01-w0", run_id="run-A")
+    assert len([r for r in s2.get_unpublished_observations() if r[0] == "obs-user-01-w0"]) == 0
+    s2.close()
+
+
+def test_retention_purges_expired_runs_keeps_recent(tmp_path):
+    db = str(tmp_path / "obs.db")
+    old = _run(db, "run-old"); old.close()
+    conn = sqlite3.connect(db)
+    old_ts = (datetime.now(timezone.utc) - timedelta(days=10)).isoformat()
+    conn.execute("UPDATE observations SET created_at = ? WHERE run_id = 'run-old'", (old_ts,))
+    conn.commit(); conn.close()
+    recent = _run(db, "run-new")
+    purged = recent.purge_old_published_observations(retention_days=7)
+    assert purged == 3                          # published old observations
+    assert recent.count_run("run-old") == 1     # old unpublished Device row kept by default
+    assert recent.count_run("run-new") == 4
+    purged_all = recent.purge_old_published_observations(retention_days=7, include_unpublished=True)
+    assert purged_all == 1
+    assert [r[0] for r in recent.list_runs()] == ["run-new"]
+    recent.close()
+
+
+def test_migrates_single_key_schema(tmp_path):
+    db = str(tmp_path / "legacy.db")
+    conn = sqlite3.connect(db)
+    conn.execute("""CREATE TABLE observations (id TEXT PRIMARY KEY, subject_id TEXT NOT NULL,
+        timestamp TEXT NOT NULL, fhir_json TEXT NOT NULL, mqtt_published INTEGER DEFAULT 0,
+        created_at TEXT NOT NULL)""")
+    conn.execute("INSERT INTO observations VALUES ('obs-u-w0','u','t','{}',1,'2026-11-28T00:00:00+00:00')")
+    conn.commit(); conn.close()
+    store = LocalFhirStore(db_path=db, run_id="run-new")
+    store.save_observation("obs-u-w0", "u", "t", '{"new":1}')
+    assert store.count_all() == 2
+    assert store.count_run("legacy") == 1
+    assert {r[0] for r in store.list_runs()} == {"legacy", "run-new"}
+    store.close()
