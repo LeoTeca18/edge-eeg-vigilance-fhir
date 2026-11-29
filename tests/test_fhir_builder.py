@@ -271,9 +271,9 @@ def test_default_provenance_never_claims_live_device():
 
 def test_subject_is_pseudonymised_inside_builder(monkeypatch):
     monkeypatch.delenv("BRAINPAUSE_PSEUDONYM_KEY", raising=False)
-    data = _build_json(_window(), user_id="maria.souza@example.com")
+    data = _build_json(_window(), user_id="jane.doe@example.com")
     payload = json.dumps(data)
-    assert "maria" not in payload
+    assert "jane" not in payload
     assert data["subject"]["reference"].startswith("Patient/anon-")
     assert data["id"].startswith("obs-anon-")
 

@@ -1,11 +1,11 @@
-"""LGPD Privacy & Data Governance Module (Lei Federal nº 13.709/2018).
+"""LGPD Privacy & Data Governance Module (Brazilian Federal Law No. 13.709/2018).
 
 WHY THIS MODULE EXISTS
 ----------------------
 EEG-derived telemetry (band powers, vigilance-state estimates) linked to a
-person is treated here as **sensitive personal data**. LGPD Art. 5, II lists
-"dado referente à saúde ou à vida sexual, dado genético ou biométrico, quando
-vinculado a uma pessoa natural" (source:
+person is treated here as **sensitive personal data**. LGPD Art. 5, II defines
+this as "data concerning health or sex life, genetic or biometric data, when
+linked to a natural person" (translated from official text:
 https://www.planalto.gov.br/ccivil_03/_ato2015-2018/2018/lei/l13709.htm).
 Whether a frontal wellness signal is "health" or "biometric" data is a legal
 reading, not a technical fact; the project adopts the conservative reading.
@@ -13,11 +13,11 @@ reading, not a technical fact; the project adopts the conservative reading.
 What this module does (technical safeguards, not legal advice):
 
     1. **Pseudonymisation of subject identifiers** (concept of LGPD Art. 13,
-       § 4: a datum "perde a possibilidade de associação, direta ou indireta,
-       a um indivíduo, senão pelo uso de informação adicional mantida
-       separadamente pelo controlador"). Pseudonymised data is still personal
-       data. Anonymisation (Art. 5, XI) is a different, stronger concept and is
-       NOT what this module provides.
+       § 4: processing by which a datum "loses the possibility of direct or
+       indirect association with an individual, except through the use of
+       additional information kept separately by the controller"). Pseudonymised
+       data is still personal data. Anonymisation (Art. 5, XI) is a different,
+       stronger concept and is NOT what this module provides.
     2. **Minimisation (Art. 6, III)**: only opaque identifiers reach MQTT
        topics and FHIR resources.
     3. **Security labelling (Art. 46)**: every FHIR resource carries the HL7 v3
@@ -47,9 +47,9 @@ PSEUDONYM_KEY_ENV = "BRAINPAUSE_PSEUDONYM_KEY"
 _LEGACY_SALT = "edge-eeg-lgpd-salt"
 
 # Identifiers that are already opaque and may be passed through unchanged.
-# Anything else (a first name without spaces, a nickname, an e-mail, a CPF)
+# Anything else (a first name without spaces, a nickname, an e-mail, a tax ID)
 # is hashed. Allow-list instead of block-list: a bare first name such as
-# "maria" used to pass through unchanged.
+# "alice" used to pass through unchanged.
 _OPAQUE_ID_PATTERN = re.compile(
     r"^(?:"
     r"P\d{2,3}"                       # project participant IDs (P01, P02, ...)

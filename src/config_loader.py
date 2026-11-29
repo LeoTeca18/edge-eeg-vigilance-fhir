@@ -231,7 +231,7 @@ class InferenceConfig(BaseModel):
 
 
 class PrivacyConfig(BaseModel):
-    """LGPD Privacy & Data Governance configuration (Lei nº 13.709/2018).
+    """LGPD Privacy & Data Governance configuration (Brazilian Federal Law No. 13.709/2018).
 
     Governs pseudonymisation, data retention limits, and legal basis metadata
     for sensitive health telemetry processed on the edge gateway.

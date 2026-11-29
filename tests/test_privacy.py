@@ -1,7 +1,7 @@
 """Unit tests for the LGPD privacy module.
 
 These tests verify that:
-    1. Direct identifiers (e-mail, CPF, full names, bare first names) are
+    1. Direct identifiers (e-mail, tax IDs, full names, bare first names) are
        pseudonymised; only allow-listed opaque formats pass through.
     2. A secret key (HMAC) changes the pseudonym; the legacy salt stays
        deterministic for backward compatibility.
@@ -26,19 +26,19 @@ from src.quality_gate import QualityEvaluation, QualityGateResult
 def test_pseudonymize_direct_pii(monkeypatch):
     monkeypatch.delenv(PSEUDONYM_KEY_ENV, raising=False)
     email_id = "fictitious.participant@example.com"
-    cpf_id = "123.456.789-00"
+    tax_id = "123.456.789-00"
     name_id = "Fictitious Participant Name"
 
     pseudo_email = pseudonymize_identifier(email_id)
-    pseudo_cpf = pseudonymize_identifier(cpf_id)
+    pseudo_tax_id = pseudonymize_identifier(tax_id)
     pseudo_name = pseudonymize_identifier(name_id)
 
     assert pseudo_email.startswith("anon-")
-    assert pseudo_cpf.startswith("anon-")
+    assert pseudo_tax_id.startswith("anon-")
     assert pseudo_name.startswith("anon-")
     assert "fictitious" not in pseudo_email
-    assert "123" not in pseudo_cpf
-    assert "Silva" not in pseudo_name
+    assert "123" not in pseudo_tax_id
+    assert "Participant" not in pseudo_name
     # Deterministic with the same (legacy) salt
     assert pseudonymize_identifier(email_id) == pseudo_email
 
@@ -46,7 +46,7 @@ def test_pseudonymize_direct_pii(monkeypatch):
 def test_bare_first_name_is_not_passed_through(monkeypatch):
     """Regression: a single word without spaces used to be kept verbatim."""
     monkeypatch.delenv(PSEUDONYM_KEY_ENV, raising=False)
-    for raw in ("maria", "Joao", "volunteer_b", "ana-2"):
+    for raw in ("alice", "john", "volunteer_b", "bob-2"):
         pseudo = pseudonymize_identifier(raw)
         assert pseudo.startswith("anon-")
         assert raw.lower() not in pseudo.lower()
@@ -61,14 +61,14 @@ def test_preserve_opaque_identifiers():
 
 def test_keyed_hmac_pseudonym_differs_from_legacy(monkeypatch):
     monkeypatch.delenv(PSEUDONYM_KEY_ENV, raising=False)
-    legacy = pseudonymize_identifier("maria")
+    legacy = pseudonymize_identifier("alice")
     monkeypatch.setenv(PSEUDONYM_KEY_ENV, "test-only-key")
-    keyed = pseudonymize_identifier("maria")
+    keyed = pseudonymize_identifier("alice")
     assert keyed.startswith("anon-") and len(keyed) == len("anon-") + 12
     assert keyed != legacy
-    assert pseudonymize_identifier("maria") == keyed
+    assert pseudonymize_identifier("alice") == keyed
     # An explicit salt keeps the legacy formula even with a key present
-    assert pseudonymize_identifier("maria", salt="edge-eeg-lgpd-salt") == legacy
+    assert pseudonymize_identifier("alice", salt="edge-eeg-lgpd-salt") == legacy
 
 
 def test_fhir_lgpd_meta_security():

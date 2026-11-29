@@ -154,7 +154,7 @@ inference:
   model_path: "models/vigilance_model_heldout.joblib"
 
 privacy:
-  # LGPD Data Governance (Lei Federal nº 13.709/2018)
+  # LGPD Data Governance (Brazilian Federal Law No. 13.709/2018)
   # Automatically ensures user identifiers are pseudonymised (Art. 13)
   enforce_pseudonymization: true
 
