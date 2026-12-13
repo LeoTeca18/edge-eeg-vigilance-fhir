@@ -5,9 +5,10 @@
 #   1. mosquitto    — MQTT telemetry broker (ports 1883 & 9001)
 #   2. edge-gateway — Signal acquisition, quality gating, alert engine, FHIR/MQTT
 #   3. dashboard    — Real-time Streamlit clinical telemetry visualisation (port 8501)
+# Compose Specification format: the top-level `version:` key is obsolete and
+# ignored by Docker Compose v2+ (it only produced a warning), so it is omitted.
+# Run with: docker compose up --build
 # ==============================================================================
-
-version: "3.8"
 
 services:
   # MQTT Message Broker

@@ -85,15 +85,17 @@ The architecture consists of four logical layers (see diagram above):
 Starts Mosquitto, the Edge Gateway, and the Streamlit dashboard on a shared bridge network:
 
 ```bash
-docker-compose up --build
+docker compose up --build
 ```
+
+> Uses the Compose v2 plugin (`docker compose`). The legacy standalone `docker-compose` v1 binary is deprecated; `docker-compose.yml` follows the Compose Specification (no obsolete top-level `version:` key).
 
 Access the dashboard at **http://localhost:8501**.
 
 To stop:
 
 ```bash
-docker-compose down
+docker compose down
 ```
 
 ---
